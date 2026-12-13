@@ -10,8 +10,9 @@ use self::{
 use chrono::{DateTime, Local, Utc};
 use gpui::{
     App, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyBinding, QuitMode, Render,
-    Rgba, Role, SharedString, Stateful, Subscription, TitlebarOptions, Window, WindowBounds,
-    WindowControlArea, WindowOptions, actions, div, prelude::*, px, relative, rgb, size,
+    Rgba, Role, ScrollAnchor, ScrollHandle, SharedString, Stateful, Subscription, TitlebarOptions,
+    Window, WindowBounds, WindowControlArea, WindowOptions, actions, div, prelude::*, px, relative,
+    rgb, size,
 };
 use std::{
     sync::{
@@ -46,6 +47,7 @@ actions!(
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const STALE_AFTER: Duration = Duration::from_secs(65);
 const TITLE_BAR_HEIGHT: f32 = 34.;
+const DISPLAY_BAR_HEIGHT: f32 = 42.;
 const STATUS_BAR_HEIGHT: f32 = 26.;
 const PC_ACTIVITY_SAVE_FAILED: &str = "Could not save PC activity on this PC.";
 const DISPLAY_POLL_INTERVAL: Duration = Duration::from_millis(50);
@@ -276,6 +278,9 @@ struct Desktop {
     display_result: Option<(Feedback, Instant)>,
     target_error: Option<&'static str>,
     settings_open: bool,
+    settings_scroll: ScrollHandle,
+    display_settings_anchor: ScrollAnchor,
+    reveal_display_settings: bool,
     confirmation: Option<Confirmation>,
     confirm_focus: FocusHandle,
     display_focus: FocusHandle,
@@ -314,6 +319,7 @@ impl Desktop {
             cx.set_global(Theme::for_appearance(window.appearance()));
             window.refresh();
         });
+        let settings_scroll = ScrollHandle::new();
         let mut view = Self {
             demo_mode,
             demo: Demo {
@@ -356,6 +362,9 @@ impl Desktop {
             display_result: None,
             target_error: None,
             settings_open: false,
+            display_settings_anchor: ScrollAnchor::for_handle(settings_scroll.clone()),
+            settings_scroll,
+            reveal_display_settings: false,
             confirmation: None,
             confirm_focus: cx.focus_handle(),
             display_focus: cx.focus_handle(),
@@ -430,6 +439,7 @@ impl Desktop {
         self.target_error = None;
         let focus = if open {
             self.confirmation = None;
+            self.settings_scroll.set_offset(Default::default());
             let text = target_field_text(self.preferences.daily_target_minutes);
             self.target.update(cx, |field, _| field.set_value(text));
             self.target.read(cx).focus.clone()
@@ -570,8 +580,8 @@ impl Desktop {
         } else {
             None
         };
-        // Only the settings screen renders the USB inventory and connection status.
-        let before = self.settings_open.then(|| display_status(&self.display));
+        let previous_status = self.display.status();
+        let previous_details = self.settings_open.then(|| display_details(&self.display));
         let update = self.display.poll(
             DisplayReading {
                 demo: self.demo_mode,
@@ -595,11 +605,11 @@ impl Desktop {
             self.switch_focus.focus(window, cx);
             cx.notify();
         }
-        if update.open_settings && self.confirmation.is_none() {
-            self.settings_open = true;
-            self.target_error = None;
-            let text = target_field_text(self.preferences.daily_target_minutes);
-            self.target.update(cx, |field, _| field.set_value(text));
+        if update.open_settings {
+            if !self.settings_open {
+                self.open_settings(true, window, cx);
+            }
+            self.reveal_display_settings = true;
             self.display_focus.focus(window, cx);
             cx.notify();
         }
@@ -615,7 +625,9 @@ impl Desktop {
             );
             cx.notify();
         }
-        if before.is_some_and(|before| before != display_status(&self.display)) {
+        if previous_status != self.display.status()
+            || previous_details.is_some_and(|details| details != display_details(&self.display))
+        {
             cx.notify();
         }
     }
@@ -1074,6 +1086,58 @@ impl Desktop {
                     ),
             )
             .child(caption_buttons(window.is_maximized(), theme))
+    }
+
+    fn display_bar(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        div()
+            .flex_none()
+            .h(px(DISPLAY_BAR_HEIGHT))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .bg(theme.chrome)
+            .border_t_1()
+            .border_color(theme.border_variant)
+            .text_size(px(13.))
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child("Odoo display"),
+            )
+            .child(
+                div()
+                    .id("main-display-status")
+                    .role(Role::Status)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .text_color(theme.text_muted)
+                    .truncate()
+                    .child(self.display.status()),
+            )
+            .child(self.display_toggle("main-display-toggle", theme, cx))
+    }
+
+    fn display_toggle(
+        &self,
+        id: &'static str,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let (label, command, name) = if self.display.enabled() {
+            (
+                "Disconnect",
+                Command::DisconnectDisplay,
+                "Disconnect Odoo display",
+            )
+        } else {
+            ("Connect", Command::ToggleDisplay, "Connect Odoo display")
+        };
+        Btn::new(id, label, command)
+            .hint("Ctrl+D")
+            .render(theme, cx)
+            .aria_label(name)
     }
 
     fn status_bar(&self, theme: &Theme) -> Div {
@@ -1662,7 +1726,11 @@ impl Desktop {
                         }),
                 ),
             )
-            .child(section_label(theme, "Odoo display"))
+            .child(
+                section_label(theme, "Odoo display")
+                    .id("display-settings-heading")
+                    .anchor_scroll(Some(self.display_settings_anchor.clone())),
+            )
             .child(self.display_panel(theme, cx))
             .child(
                 div()
@@ -1695,18 +1763,8 @@ impl Desktop {
                             .child(display.status()),
                     )
                     .child(
-                        Btn::new(
-                            "display-toggle",
-                            if enabled { "Disconnect" } else { "Connect" },
-                            if enabled {
-                                Command::DisconnectDisplay
-                            } else {
-                                Command::ToggleDisplay
-                            },
-                        )
-                        .hint("Ctrl+D")
-                        .render(theme, cx)
-                        .track_focus(&self.display_focus),
+                        self.display_toggle("display-toggle", theme, cx)
+                            .track_focus(&self.display_focus),
                     ),
             )
             .children(
@@ -1789,16 +1847,16 @@ impl Desktop {
     }
 }
 
-fn display_status(display: &Display) -> (String, Vec<String>, Vec<Board>) {
-    (
-        display.status(),
-        display.messages().collect(),
-        display.boards().to_vec(),
-    )
+fn display_details(display: &Display) -> (Vec<String>, Vec<Board>) {
+    (display.messages().collect(), display.boards().to_vec())
 }
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if std::mem::take(&mut self.reveal_display_settings) && self.settings_open {
+            self.display_settings_anchor.scroll_to(window, cx);
+            window.on_next_frame(|window, _| window.refresh());
+        }
         let theme = *cx.global::<Theme>();
         let body = if self.settings_open {
             self.settings_panel(&theme, cx)
@@ -1848,10 +1906,17 @@ impl Render for Desktop {
             .child(self.title_bar(window, &theme, cx))
             .child(
                 div()
-                    .id("content")
+                    .id(if self.settings_open {
+                        "settings-content"
+                    } else {
+                        "content"
+                    })
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_y_scroll()
+                    .when(self.settings_open, |content| {
+                        content.track_scroll(&self.settings_scroll)
+                    })
                     .child(
                         div()
                             .w_full()
@@ -1862,6 +1927,9 @@ impl Render for Desktop {
                             .child(body),
                     ),
             )
+            .when(!self.settings_open, |window| {
+                window.child(self.display_bar(&theme, cx))
+            })
             .child(self.status_bar(&theme))
     }
 }

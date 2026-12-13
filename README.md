@@ -33,7 +33,7 @@ wOdoo stores the server URL and its settings (`preferences.json`) under `%LOCALA
 ## Doodoo USB display
 
 1. Plug in the Doodoo rev 1.0.0 board with a USB data cable. The board uses the same v3 firmware as wterm. Use the [wterm board and firmware guide](https://github.com/SosiNone/wterm/blob/823498d35e72/docs/odoo-display.md) for setup and flashing.
-2. Press **Ctrl+D** to connect the remembered board or the only Espressif device detected. Use **Settings → Odoo display** to choose or switch boards, see connection errors, or forget a board. wOdoo reconnects to the enabled board across restarts and COM port changes.
+2. Use **Connect** in the main screen's **Odoo display** row or press **Ctrl+D**. wOdoo connects to the remembered board or the only eligible Espressif device and shows its status in the row. When a choice is needed, wOdoo opens **Settings → Odoo display**. Use that section to switch boards, see connection errors, or forget a board. wOdoo reconnects to the enabled board across restarts and COM port changes.
 3. In Demo, Work, or Staging, hold the board's button for about 800 ms to ask to check in or out. Release it, then press again within two seconds to confirm. A short tap outside a prompt makes the cat react. Demo uses fictional attendance.
 4. If the board asks for GPS consent, open wOdoo and choose **Continue without GPS** or **Cancel**. The current firmware's OLED may say **Open Odoo in wterm**. Use the app connected to the board.
 
@@ -41,7 +41,7 @@ The cat follows one-second PC activity samples, even when wOdoo is minimized or 
 
 The board reports its firmware version over USB. **Settings → Odoo display** shows **old firmware** if the board reports a version below 1 or stays silent for 12 seconds after the first frame. Follow the flash command shown there to update the board from your wterm checkout.
 
-One app can use the COM port at a time. Press **Ctrl+D** or choose **Disconnect**, then wait for the port to be released before using wterm, a serial monitor, or the flasher. wOdoo stores the display's enabled state and USB identity in `odoo-display.json` beside its app preferences.
+One app can use the COM port at a time. Choose **Disconnect** in the display row or press **Ctrl+D**, then wait for the port to be released before using wterm, a serial monitor, or the flasher. wOdoo stores the display's enabled state and USB identity in `odoo-display.json` beside its app preferences.
 
 ## Test attendance changes
 
