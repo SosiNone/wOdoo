@@ -53,7 +53,7 @@ Automated tests use fictional records and a local HTTP fixture. The ignored test
 
 ## App icon
 
-The icon shows the IBM Plex Sans **w** above the worked-time bar, in the dark theme's colours. Its sources are in `assets/icon`: `wodoo.svg` for 32 px and larger, and `wodoo-small.svg`, aligned to a 16 px grid, for 16 to 24 px. `build.rs` embeds `wodoo.ico` as icon resource 1. Explorer shows it for the executable, and GPUI uses it for the window and the taskbar. The title bar draws the same mark in the current theme. After changing an SVG, rebuild the `.ico` with headless Edge:
+The icon shows an IBM Plex Sans **w** inside a thick ring, in the dark theme's colours. The ring nods to the "o" in Odoo's logo but does not copy it. Odoo's name and logo are its trademarks, so check its trademark guidelines before a public release. The icon's sources are in `assets/icon`: `wodoo.svg` for 32 px and larger, and `wodoo-small.svg`, aligned to a 16 px grid, for 16 to 24 px. `build.rs` embeds `wodoo.ico` as icon resource 1. Explorer shows it for the executable, and GPUI uses it for the window and the taskbar. The title bar draws the same mark in the current theme. After changing an SVG, rebuild the `.ico` with headless Edge:
 
 ```powershell
 powershell -File assets/icon/render.ps1

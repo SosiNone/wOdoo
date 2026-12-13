@@ -1795,42 +1795,25 @@ fn caption(
         .child(glyph)
 }
 
-/// The app icon (`assets/icon/wodoo.svg`) in the theme's colours: the w over a worked-time bar.
+/// The app icon (`assets/icon/wodoo.svg`) in the theme's colours: the w inside a ring.
 fn logo(theme: &Theme) -> Div {
     div()
         .flex_none()
         .size(px(18.))
-        .rounded(px(4.))
-        .border_1()
-        .border_color(theme.border)
+        .rounded_full()
+        .border_2()
+        .border_color(theme.accent)
         .bg(theme.card)
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(1.))
-        .child(
-            div()
-                .text_color(theme.text)
-                .text_size(px(11.))
-                .line_height(px(8.))
-                .font_weight(FontWeight::SEMIBOLD)
-                .child("w"),
-        )
-        .child(
-            div()
-                .w(px(10.))
-                .h(px(2.))
-                .rounded_full()
-                .bg(theme.track)
-                .child(
-                    div()
-                        .h_full()
-                        .w(relative(0.75))
-                        .rounded_full()
-                        .bg(theme.accent),
-                ),
-        )
+        // Lifts the x-height glyph onto the ring's centre.
+        .pb(px(2.))
+        .text_color(theme.text)
+        .text_size(px(10.))
+        .line_height(px(14.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child("w")
 }
 
 fn chip(text: &'static str, tone: Tone) -> Div {
