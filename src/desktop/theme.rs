@@ -31,6 +31,7 @@ pub(super) mod icon {
     pub const CHECK: &str = "\u{e73e}";
     pub const CLOUD: &str = "\u{e753}";
     pub const APPEARANCE: &str = "\u{e790}";
+    pub const INFO: &str = "\u{e946}";
 }
 
 pub(super) fn load_fonts(cx: &App) {

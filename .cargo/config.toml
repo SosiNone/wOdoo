@@ -1,0 +1,4 @@
+# Link the C runtime statically so wodoo.exe runs on a PC without the
+# Visual C++ redistributable. Zed builds GPUI on Windows the same way.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

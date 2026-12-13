@@ -337,6 +337,15 @@ pub(super) fn logo(theme: &Theme) -> Div {
         .child("w")
 }
 
+pub(super) fn brand_mark(theme: &Theme) -> Div {
+    logo(theme)
+        .size(px(46.))
+        .border_4()
+        .text_size(px(25.))
+        .line_height(px(34.))
+        .pb(px(5.))
+}
+
 pub(super) fn chip(text: &'static str, tone: Tone) -> Div {
     div()
         .flex_none()

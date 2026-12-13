@@ -1,0 +1,13 @@
+name: Set up Rust and Task
+description: Install the pinned Rust toolchain and Task.
+
+runs:
+  using: composite
+  steps:
+    # rust-toolchain.toml names the version, profile and components.
+    - name: Install pinned Rust
+      shell: bash
+      run: |
+        rustup toolchain install
+        rustc --version
+    - uses: go-task/setup-task@v2

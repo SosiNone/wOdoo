@@ -6,3 +6,60 @@ tasks:
     interactive: true
     cmds:
       - cargo run --release --locked
+
+  build-release:
+    desc: Build the optimized executable
+    cmds:
+      - cargo build --release --locked
+
+  fmt-check:
+    desc: Check Rust formatting
+    cmds:
+      - cargo fmt --all --check
+
+  lint:
+    desc: Run Clippy with warnings as errors
+    cmds:
+      - cargo clippy --locked --all-targets --all-features -- -D warnings
+
+  test:
+    desc: Run the automated tests
+    cmds:
+      - cargo test --locked --all-features
+
+  licenses:
+    desc: Write target/licenses/THIRD-PARTY-NOTICES.html; fails on a license not accepted in about.toml
+    cmds:
+      - pwsh -NoProfile -File scripts/licenses.ps1
+
+  check:
+    desc: Formatting, Clippy, tests and the dependency license check
+    cmds:
+      - task: fmt-check
+      - task: lint
+      - task: test
+      - task: licenses
+
+  release-validate:
+    desc: Validate the release version and dated changelog (optional -- -Tag vX.Y.Z -RequireMain)
+    cmds:
+      - pwsh -NoProfile -File scripts/release.ps1 -Action Validate {{.CLI_ARGS}}
+
+  release-package:
+    desc: Build wOdoo and pack the installer, portable ZIP and update feed into target/release-assets
+    platforms: [windows]
+    cmds:
+      - task: build-release
+      - task: licenses
+      - dotnet tool restore
+      - pwsh -NoProfile -File scripts/release.ps1 -Action Package {{.CLI_ARGS}}
+
+  release-verify:
+    desc: Verify local or downloaded release assets (optional -- -Tag vX.Y.Z -Directory DIR)
+    cmds:
+      - pwsh -NoProfile -File scripts/release.ps1 -Action Verify {{.CLI_ARGS}}
+
+  release-tools-check:
+    desc: Test release validation and asset checks offline, without GitHub writes
+    cmds:
+      - pwsh -NoProfile -File scripts/release.tests.ps1

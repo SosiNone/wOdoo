@@ -1,0 +1,100 @@
+name: Release
+
+# A version tag builds the draft release. The create-release skill
+# (.claude/skills/create-release) checks the draft and publishes it.
+# A manual run is a dry run on any branch: it packages the current version as a
+# preview, checks the uploaded artifact and creates no draft.
+# Builds are not cached: keeping a cache warm would cost more minutes than a cold build.
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_BUILD_JOBS: '2'
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+  RELEASE_TAG: ${{ github.ref_name }}
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-rust
+      # vpk (dotnet-tools.json) packs the installer; cargo-about writes the third-party notices.
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-about@0.9.3
+      - name: Validate tagged release on main
+        if: github.ref_type == 'tag'
+        run: |
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch main' }
+          task release-validate -- -Tag "$env:RELEASE_TAG" -RequireMain
+      - name: Package tagged release
+        if: github.ref_type == 'tag'
+        run: task release-package -- -Tag "$env:RELEASE_TAG"
+      - name: Package preview
+        if: github.ref_type != 'tag'
+        run: task release-package -- -Preview
+      - name: Verify tagged package
+        if: github.ref_type == 'tag'
+        run: task release-verify -- -Tag "$env:RELEASE_TAG"
+      - name: Verify preview package
+        if: github.ref_type != 'tag'
+        run: task release-verify -- -Preview
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: target/release-assets/*
+          if-no-files-found: error
+          compression-level: 0
+          # Long enough to rerun only the failed draft job.
+          retention-days: 7
+
+  draft:
+    needs: [package]
+    runs-on: windows-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-rust
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-assets
+          path: target/release-assets
+      - name: Verify preview package
+        if: github.ref_type != 'tag'
+        run: task release-verify -- -Preview
+      - name: Create or resume draft (publishing belongs to the create-release skill)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch origin main
+          if ($LASTEXITCODE -ne 0) { throw 'Could not fetch main' }
+          ./scripts/release.ps1 -Action Draft -Tag $env:RELEASE_TAG -RequireMain
