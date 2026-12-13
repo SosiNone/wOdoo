@@ -31,7 +31,7 @@ impl TextField {
         let end = value.len();
         Self {
             value,
-            focus: cx.focus_handle(),
+            focus: cx.focus_handle().tab_stop(true),
             spec,
             anchor: end,
             cursor: end,
@@ -320,12 +320,13 @@ impl Render for TextField {
             .tab_stop(true)
             .role(gpui::Role::TextInput)
             .aria_label(self.spec.label)
+            .aria_placeholder(self.spec.placeholder)
             .aria_value(self.value.clone())
             .cursor(CursorStyle::IBeam)
             .w_full()
-            .px_2()
-            .py(px(5.))
-            .rounded(px(4.))
+            .px(px(10.))
+            .py(px(6.))
+            .rounded(px(6.))
             .border_1()
             .border_color(if focused {
                 theme.border_focused

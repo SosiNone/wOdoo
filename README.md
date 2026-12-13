@@ -14,7 +14,11 @@ You can also run `cargo run --release --locked` directly with Cargo.
 
 A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, **Ctrl+,** to open settings, and **Escape** to cancel or close settings.
 
-Today's worked time is shown against a daily target, 8:30 by default. Change it in **Settings** (the gear in the title bar). **Leave at** estimates when you'll reach that target if you stay checked in or check in now. Once you reach it, the row shows **Now** while you're checked in or **Done** after you check out. The window follows the Windows light or dark app setting.
+The dashboard shows completed hours and minutes alongside your daily target, 8:30 by default. Each mark on the dial represents one percentage point. Once you reach the target, the dial stays full and the percentage and extra time keep counting. Select the pencil beside the target to edit it, or open **Settings** with the gear in the title bar.
+
+**Leave at** estimates when you'll reach your target if you stay checked in or check in now. Once you reach it, the estimate changes to **Now** while you're checked in or **Done** after you check out. If the reading is stale, refresh to get a new estimate.
+
+**Settings → Appearance** follows Windows by default. Choose **Light** or **Dark** to keep wOdoo in that theme. Appearance and PC activity changes save immediately on this PC. For a new daily target, choose **Save** or press **Enter** in the field.
 
 The status bar shows PC activity in every mode, including while signed out. wOdoo checks the current Windows session once a second while the window is visible or the display is enabled. It shows **PC idle** after 10 seconds without input. A long read or call can show as idle. Activity readings stay in memory on this PC. Detection is on by default. Toggle it in **Settings** or press **Alt+A**. The preference is saved on this PC.
 

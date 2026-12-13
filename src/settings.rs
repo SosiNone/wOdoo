@@ -74,12 +74,22 @@ pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<(
 pub const DEFAULT_DAILY_TARGET_MINUTES: u32 = 8 * 60 + 30;
 const PREFERENCES_FILE: &str = "preferences.json";
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Appearance {
+    #[default]
+    System,
+    Light,
+    Dark,
+}
+
 /// Choices made in the app's settings, kept beside the saved server URL.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Preferences {
     pub daily_target_minutes: u32,
     pub pc_activity: bool,
+    pub appearance: Appearance,
 }
 
 impl Default for Preferences {
@@ -87,6 +97,7 @@ impl Default for Preferences {
         Self {
             daily_target_minutes: DEFAULT_DAILY_TARGET_MINUTES,
             pc_activity: true,
+            appearance: Appearance::System,
         }
     }
 }
@@ -185,9 +196,11 @@ mod tests {
         let legacy = Preferences::load_from(dir.path()).unwrap();
         assert_eq!(legacy.daily_target_minutes, 450);
         assert!(legacy.pc_activity);
+        assert_eq!(legacy.appearance, Appearance::System);
 
         let disabled = Preferences {
             pc_activity: false,
+            appearance: Appearance::Light,
             ..legacy
         };
         disabled.save_to(dir.path()).unwrap();

@@ -10,7 +10,8 @@ use serde::Deserialize;
 
 pub use api::{Failure, Session};
 pub use settings::{
-    ConnectionTarget, DEFAULT_DAILY_TARGET_MINUTES, Preferences, SavedServer, parse_daily_target,
+    Appearance, ConnectionTarget, DEFAULT_DAILY_TARGET_MINUTES, Preferences, SavedServer,
+    parse_daily_target,
 };
 
 #[cfg(windows)]
