@@ -1,11 +1,13 @@
 mod activity;
 mod text_field;
 mod theme;
+mod update;
 
 use self::{
     activity::{PcActivity, Status},
     text_field::{FieldSpec, TextField},
     theme::{ICON_FONT, MONO_FONT, Theme, Tone, UI_FONT, icon},
+    update::UpdateState,
 };
 use chrono::{DateTime, Local, TimeDelta, TimeZone, Utc};
 use gpui::{
@@ -52,9 +54,11 @@ const STATUS_BAR_HEIGHT: f32 = 26.;
 const PC_ACTIVITY_SAVE_FAILED: &str = "Could not save PC activity on this PC.";
 const DISPLAY_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const DISPLAY_RESULT_TIME: Duration = Duration::from_secs(5);
+const DISCLAIMER: &str = "wOdoo is an independent project, not affiliated with or endorsed by Odoo S.A. Odoo is a trademark of Odoo S.A.";
 
 pub fn run() {
-    let staging = match staging_argument() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let staging = match staging_argument(&args) {
         Ok(target) => target,
         Err(message) => {
             eprintln!("{message}");
@@ -85,13 +89,17 @@ pub fn run() {
         });
 }
 
-fn staging_argument() -> Result<Option<ConnectionTarget>, &'static str> {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.is_empty() {
+fn staging_argument(args: &[String]) -> Result<Option<ConnectionTarget>, &'static str> {
+    // Velopack starts wodoo.exe with `--veloapp-<hook> <version>` to install,
+    // update or uninstall. VelopackApp handles those and exits before this runs.
+    if args
+        .first()
+        .is_none_or(|first| first.starts_with("--veloapp-"))
+    {
         return Ok(None);
     }
     #[cfg(feature = "staging-punches")]
-    if let [flag, url] = args.as_slice()
+    if let [flag, url] = args
         && flag == "--staging"
     {
         return ConnectionTarget::staging(url)
@@ -262,6 +270,9 @@ enum Command {
     DisconnectDisplay,
     ForgetDisplay,
     SaveTarget,
+    CheckForUpdates,
+    RestartToUpdate,
+    OpenBundled(&'static str),
 }
 
 struct Desktop {
@@ -285,6 +296,9 @@ struct Desktop {
     confirm_focus: FocusHandle,
     display_focus: FocusHandle,
     switch_focus: FocusHandle,
+    updates: Option<velopack::UpdateManager>,
+    update_state: UpdateState,
+    last_update_check: Option<Instant>,
     _appearance: Subscription,
 }
 
@@ -320,6 +334,13 @@ impl Desktop {
             window.refresh();
         });
         let settings_scroll = ScrollHandle::new();
+        let (updates, update_state) = match update::manager() {
+            Ok(manager) => {
+                let state = update::pending(&manager);
+                (Some(manager), state)
+            }
+            Err(state) => (None, state),
+        };
         let mut view = Self {
             demo_mode,
             demo: Demo {
@@ -369,8 +390,12 @@ impl Desktop {
             confirm_focus: cx.focus_handle(),
             display_focus: cx.focus_handle(),
             switch_focus: cx.focus_handle(),
+            updates,
+            update_state,
+            last_update_check: None,
             _appearance: appearance,
         };
+        view.check_for_updates(cx);
         if preferences_notice.is_some() {
             view.set_notice(preferences_notice);
         }
@@ -492,6 +517,89 @@ impl Desktop {
         self.sample_pc_activity();
     }
 
+    /// Looks for a newer release in the background and downloads it, so it
+    /// installs on the next start.
+    fn check_for_updates(&mut self, cx: &mut Context<Self>) {
+        let Some(manager) = self.updates.clone() else {
+            return;
+        };
+        if !self.update_state.can_check() {
+            return;
+        }
+        self.update_state = UpdateState::Checking;
+        self.last_update_check = Some(Instant::now());
+        let task = cx.background_executor().spawn(async move {
+            let update = update::check(&manager)?;
+            Ok::<_, &'static str>(update.map(|update| (manager, update)))
+        });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                match result {
+                    Ok(Some((manager, update))) => {
+                        view.update_state =
+                            UpdateState::Downloading(update.TargetFullRelease.Version.clone());
+                        view.download_update(manager, update, cx);
+                    }
+                    Ok(None) => view.update_state = UpdateState::UpToDate,
+                    Err(message) => view.update_state = UpdateState::Failed(message),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn download_update(
+        &mut self,
+        manager: velopack::UpdateManager,
+        update: velopack::UpdateInfo,
+        cx: &mut Context<Self>,
+    ) {
+        let task = cx
+            .background_executor()
+            .spawn(async move { update::download(&manager, &update) });
+        cx.spawn(async move |this, cx| {
+            let result = task.await;
+            let _ = this.update(cx, |view, cx| {
+                view.update_state = match result {
+                    Ok(asset) => UpdateState::Ready(Box::new(asset)),
+                    Err(message) => UpdateState::Failed(message),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Restarting mid-punch could lose Odoo's answer, so it waits until no
+    /// check-in or check-out is open or in flight.
+    fn can_restart_to_update(&self) -> bool {
+        self.confirmation.is_none() && !self.live.recording && !self.display.prompting()
+    }
+
+    fn restart_to_update(&mut self) {
+        let (Some(manager), UpdateState::Ready(asset)) = (&self.updates, &self.update_state) else {
+            return;
+        };
+        if !self.can_restart_to_update() {
+            return;
+        }
+        // On success this exits wOdoo, and Velopack starts the new version.
+        if let Err(message) = update::restart(manager, asset) {
+            self.set_notice(Some(Notice::warning(message)));
+        }
+    }
+
+    fn open_bundled(&mut self, name: &'static str, cx: &mut Context<Self>) {
+        match update::bundled_file(name) {
+            Some(path) => cx.open_with_system(&path),
+            None => self.set_notice(Some(Notice::warning(
+                "That file is missing. Reinstall wOdoo to restore it.",
+            ))),
+        }
+    }
+
     fn reminder_eligible(&self) -> bool {
         self.preferences.pc_activity
             && !self.demo_mode
@@ -537,6 +645,12 @@ impl Desktop {
                 .is_none_or(|at| at.elapsed() >= REFRESH_INTERVAL)
         {
             self.refresh(cx);
+        }
+        if self
+            .last_update_check
+            .is_some_and(|at| at.elapsed() >= update::CHECK_INTERVAL)
+        {
+            self.check_for_updates(cx);
         }
         if self.preferences.pc_activity || self.demo_mode || connected {
             cx.notify();
@@ -989,6 +1103,9 @@ impl Desktop {
                 self.clear_board_confirmation(window, cx);
             }
             Command::SaveTarget => self.save_target(window, cx),
+            Command::CheckForUpdates => self.check_for_updates(cx),
+            Command::RestartToUpdate => self.restart_to_update(),
+            Command::OpenBundled(name) => self.open_bundled(name, cx),
             _ => {}
         }
         cx.notify();
@@ -1206,6 +1323,14 @@ impl Desktop {
                     })
                     .child(div().truncate().text_color(color).child(text)),
             )
+            .children(self.update_state.ready_version().map(|version| {
+                div()
+                    .id("update-ready")
+                    .role(Role::Status)
+                    .flex_none()
+                    .text_color(theme.info.fg)
+                    .child(format!("Update {version} ready"))
+            }))
             .child(
                 div()
                     .flex_none()
@@ -1741,12 +1866,104 @@ impl Desktop {
                     .anchor_scroll(Some(self.display_settings_anchor.clone())),
             )
             .child(self.display_panel(theme, cx))
+            .child(section_label(theme, "About"))
+            .child(self.about_panel(theme, cx))
             .child(
                 div()
                     .px_1()
                     .text_size(px(12.))
                     .text_color(theme.text_placeholder)
                     .child("Colours follow the Windows light or dark app setting."),
+            )
+    }
+
+    fn about_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let ready = matches!(self.update_state, UpdateState::Ready(_));
+        card(theme)
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(2.))
+                            .child(concat!("wOdoo ", env!("CARGO_PKG_VERSION")))
+                            .child(
+                                muted(theme, self.update_state.text())
+                                    .id("update-status")
+                                    .role(Role::Status),
+                            ),
+                    )
+                    .when(ready, |row| {
+                        row.child(
+                            Btn::new(
+                                "restart-update",
+                                "Restart to update",
+                                Command::RestartToUpdate,
+                            )
+                            .kind(Kind::Primary)
+                            .disabled(!self.can_restart_to_update())
+                            .render(theme, cx),
+                        )
+                    })
+                    .when(self.updates.is_some() && !ready, |row| {
+                        row.child(
+                            Btn::new("check-updates", "Check now", Command::CheckForUpdates)
+                                .disabled(!self.update_state.can_check())
+                                .render(theme, cx),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .items_center()
+                    .gap_2()
+                    .border_t_1()
+                    .border_color(theme.border_variant)
+                    .pt_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(160.))
+                            .text_size(px(12.5))
+                            .text_color(theme.text_muted)
+                            .child("MIT License. Open-source components keep their own licenses."),
+                    )
+                    .child(
+                        Btn::new(
+                            "open-license",
+                            "License",
+                            Command::OpenBundled("LICENSE.txt"),
+                        )
+                        .kind(Kind::Ghost)
+                        .render(theme, cx),
+                    )
+                    .child(
+                        Btn::new(
+                            "open-notices",
+                            "Third-party notices",
+                            Command::OpenBundled("THIRD-PARTY-NOTICES.html"),
+                        )
+                        .kind(Kind::Ghost)
+                        .render(theme, cx),
+                    ),
+            )
+            .child(
+                div()
+                    .text_size(px(12.))
+                    .text_color(theme.text_placeholder)
+                    .child(DISCLAIMER),
             )
     }
 
@@ -2337,6 +2554,17 @@ fn duration_text(hours: f64, signed: bool) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn velopack_hook_arguments_start_the_normal_app() {
+        let args = |list: &[&str]| list.iter().map(|arg| arg.to_string()).collect::<Vec<_>>();
+        assert!(matches!(staging_argument(&args(&[])), Ok(None)));
+        assert!(matches!(
+            staging_argument(&args(&["--veloapp-install", "0.6.0"])),
+            Ok(None)
+        ));
+        assert!(staging_argument(&args(&["--unknown"])).is_err());
+    }
 
     #[test]
     fn demo_accumulates_time_only_during_a_shift() {

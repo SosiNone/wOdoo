@@ -2,6 +2,18 @@
 
 wOdoo is a Windows 11 x64 attendance client for Odoo 19, built in Rust with GPUI. It shows whether you are checked in, your local check-in time, hours worked today, when you can finish, and your total overtime balance. Check in and out from the app or the optional Doodoo USB display.
 
+wOdoo is an independent project, not affiliated with or endorsed by Odoo S.A. Odoo is a trademark of Odoo S.A.
+
+## Install
+
+Download [wOdoo-Setup.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe) and run it. It installs wOdoo for your Windows account in `%LOCALAPPDATA%\wOdooApp`, without administrator rights, adds Start menu and desktop shortcuts, and starts the app. The installer is not code-signed yet, so Windows SmartScreen may say **Windows protected your PC**. Choose **More info**, then **Run anyway**. You see this only for the first download.
+
+Installed copies update themselves. wOdoo checks GitHub Releases when it starts and every 6 hours, and downloads a new version in the background. The status bar then shows **Update X ready**, and the update installs the next time wOdoo starts. **Settings → About** shows the version and the update status, with **Check now** and **Restart to update**.
+
+To uninstall, use Windows **Settings → Apps → Installed apps**. Your settings and the Edge sign-in profile in `%LOCALAPPDATA%\wOdoo` are kept for a reinstall. Delete that folder to remove them too.
+
+To use wOdoo without installing it, download `wOdoo-Portable.zip` from the [latest release](https://github.com/SosiNone/wOdoo/releases/latest), extract it, and run `wOdoo.exe`.
+
 ## Run locally
 
 Install the Visual Studio C++ build tools and Windows SDK. The pinned Rust toolchain is installed by rustup when needed. Live sign-in requires Microsoft Edge. [GPUI Windows setup](https://gpui.rs/docs/platforms/windows/)
@@ -56,17 +68,30 @@ Confirm that each check-in and check-out produces a single intended change in Od
 ## Verification
 
 ```powershell
-cargo fmt --all --check
-cargo clippy --locked --all-targets --all-features -- -D warnings
-cargo test --locked --all-features
+task check
 cargo test --locked --lib windows_odoo_browser_handoff_and_remembered_session -- --ignored
 ```
 
-Automated tests use fictional records, a simulated serial link, and a local HTTP fixture. For a physical smoke test, connect the board in Demo and check both button directions, prompt timeout, short taps, the beacon, Windows lock, and reconnect after unplugging. The ignored test launches headless Edge with a temporary profile to check session handoff, remembered sign-in, and cleanup on cancellation. Build the Windows executable with `cargo build --locked --release`.
+`task check` runs `cargo fmt --check`, Clippy with warnings as errors, the tests, and the license check (see [License](#license)). Automated tests use fictional records, a simulated serial link, and a local HTTP fixture. For a physical smoke test, connect the board in Demo and check both button directions, prompt timeout, short taps, the beacon, Windows lock, and reconnect after unplugging. The ignored test launches headless Edge with a temporary profile to check session handoff, remembered sign-in, and cleanup on cancellation. Build the Windows executable with `task build-release`. It links the C runtime statically, so it runs on a PC without the Visual C++ redistributable.
+
+## Releasing
+
+Ask Claude to **create a release**, or to **create a draft release** to stop before publishing. The `create-release` skill in `.claude/skills` picks the version, writes the dated `CHANGELOG.md` section, runs the checks, and tags `vX.Y.Z` on main. The tag runs `.github/workflows/release.yml`, which builds a draft release on GitHub. The skill then checks the draft and publishes it. Running that workflow by hand is a dry run: it packages the current version and creates no release.
+
+The release tasks need the .NET 10 SDK for Velopack's `vpk`, which `dotnet-tools.json` pins and `dotnet tool restore` installs, and cargo-about for the license notices:
+
+```powershell
+cargo install cargo-about --locked --version 0.9.3 --features cli
+```
+
+- `task release-package` builds wOdoo and writes `wOdoo-Setup.exe`, `wOdoo-Portable.zip`, the update package and feed, and `SHA256SUMS.txt` to `target/release-assets`. It needs a dated `CHANGELOG.md` section for the version. Add `-- -Preview` to package without one.
+- `task release-verify` checks those files, and `task release-tools-check` tests the release script offline.
+
+To try an update locally, install one version with its `wOdoo-Setup.exe`, then package a higher version into another folder with `task release-package -- -Preview -Directory target/release-next`. Start the installed `wodoo.exe` with the `WODOO_UPDATE_FEED` environment variable set to that folder. Development builds never check for updates.
 
 ## App icon
 
-The icon shows an IBM Plex Sans **w** inside a thick ring, in the dark theme's colours. The ring nods to the "o" in Odoo's logo but does not copy it. Odoo's name and logo are its trademarks, so check its trademark guidelines before a public release. The icon's sources are in `assets/icon`: `wodoo.svg` for 32 px and larger, and `wodoo-small.svg`, aligned to a 16 px grid, for 16 to 24 px. `build.rs` embeds `wodoo.ico` as icon resource 1. Explorer shows it for the executable, and GPUI uses it for the window and the taskbar. The title bar draws the same mark in the current theme. After changing an SVG, rebuild the `.ico` with headless Edge:
+The icon shows an IBM Plex Sans **w** inside a thick ring, in the dark theme's colours. The ring nods to the "o" in Odoo's logo but does not copy it, because Odoo's name and logo are trademarks of Odoo S.A. The icon's sources are in `assets/icon`: `wodoo.svg` for 32 px and larger, and `wodoo-small.svg`, aligned to a 16 px grid, for 16 to 24 px. `build.rs` embeds `wodoo.ico` as icon resource 1. Explorer shows it for the executable, and GPUI uses it for the window and the taskbar. The title bar draws the same mark in the current theme. After changing an SVG, rebuild the `.ico` with headless Edge:
 
 ```powershell
 powershell -File assets/icon/render.ps1
@@ -76,4 +101,10 @@ powershell -File assets/icon/render.ps1
 
 The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The Doodoo USB protocol and host behavior come from wterm commit `823498d35e72`.
 
-The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are under the SIL Open Font License, with license texts beside them. Review the ported code's licensing and choose the project license before public release. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.
+The ported wterm code is the author's own work and is licensed with the rest of wOdoo. No Odoo source code is copied: wOdoo only calls Odoo's web endpoints. The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are unmodified and under the SIL Open Font License, with license texts beside them. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.
+
+## License
+
+wOdoo is released under the [MIT License](LICENSE). Its dependencies keep their own licenses. All are permissive except `serialport`, which is under MPL-2.0, and none is GPL or LGPL. The installer ships `LICENSE.txt` and `THIRD-PARTY-NOTICES.html` beside `wodoo.exe`, and **Settings → About** opens both. The notices list every Rust crate in the build with its license text and source link, plus the Rust standard library, Velopack and the fonts.
+
+`task licenses` rebuilds the notices into `target/licenses` with cargo-about. It fails when a dependency uses a license that `about.toml` does not accept, so a new license is reviewed before it ships.

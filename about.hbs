@@ -1,0 +1,54 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wOdoo third-party notices</title>
+<style>
+  :root { color-scheme: light dark; --muted: #666; --rule: #d6d6d6; }
+  @media (prefers-color-scheme: dark) { :root { --muted: #a3a3a3; --rule: #3b3b3b; } }
+  body { font: 15px/1.5 "Segoe UI", system-ui, sans-serif; max-width: 52rem; margin: 2.5rem auto; padding: 0 1.25rem; }
+  h1 { font-size: 1.6rem; margin: 0 0 .5rem; }
+  h2 { font-size: 1.2rem; margin-top: 2.5rem; padding-bottom: .25rem; border-bottom: 1px solid var(--rule); }
+  h3 { font-size: 1rem; margin: 2rem 0 .25rem; }
+  .muted { color: var(--muted); }
+  ul.overview { columns: 2; padding-left: 1.2rem; }
+  ul.crates { padding-left: 1.2rem; margin: .25rem 0 .75rem; }
+  pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.45 Consolas, ui-monospace, monospace;
+        border: 1px solid var(--rule); border-radius: 6px; padding: .75rem 1rem; }
+</style>
+</head>
+<body>
+<h1>Third-party notices</h1>
+<p>wOdoo is released under the MIT License (see <code>LICENSE.txt</code>). It is an independent project, not affiliated with or endorsed by Odoo S.A. Odoo is a trademark of Odoo S.A.</p>
+<p>wOdoo includes the open-source components below, each under its own license. Each Rust crate links to its published source code.</p>
+
+<h2>Rust crates</h2>
+<ul class="overview">
+{{#each overview}}
+  <li><a href="#{{id}}">{{name}}</a> ({{count}})</li>
+{{/each}}
+</ul>
+
+{{#each licenses}}
+<h3 id="{{id}}">{{name}}</h3>
+<p class="muted">Used by:</p>
+<ul class="crates">
+{{#each used_by}}
+  <li><a href="https://crates.io/crates/{{crate.name}}/{{crate.version}}">{{crate.name}} {{crate.version}}</a></li>
+{{/each}}
+</ul>
+<pre>{{text}}</pre>
+{{/each}}
+
+<h2>Rust standard library</h2>
+<p>wodoo.exe contains parts of the Rust standard library (<code>core</code>, <code>alloc</code> and <code>std</code>), copyright The Rust Project Developers, licensed under MIT OR Apache-2.0. Both license texts appear above. Source: <a href="https://github.com/rust-lang/rust">github.com/rust-lang/rust</a>.</p>
+
+<h2>Installer and updater</h2>
+<p>The installer (<code>Setup.exe</code>) and updater (<code>Update.exe</code>) come from <a href="https://github.com/velopack/velopack">Velopack</a>, copyright Velopack Ltd., licensed under the MIT License. Its text appears above with the <code>velopack</code> crate.</p>
+
+<h2>Fonts</h2>
+<p>wodoo.exe embeds these unmodified fonts under the SIL Open Font License 1.1.</p>
+<!-- FONT-LICENSES -->
+</body>
+</html>
