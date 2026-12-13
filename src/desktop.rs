@@ -7,7 +7,7 @@ use self::{
     text_field::{FieldSpec, TextField},
     theme::{ICON_FONT, MONO_FONT, Theme, Tone, UI_FONT, icon},
 };
-use chrono::{DateTime, Local, Utc};
+use chrono::{DateTime, Local, TimeDelta, TimeZone, Utc};
 use gpui::{
     App, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyBinding, QuitMode, Render,
     Rgba, Role, ScrollAnchor, ScrollHandle, SharedString, Stateful, Subscription, TitlebarOptions,
@@ -1221,15 +1221,22 @@ impl Desktop {
     }
 
     fn dashboard(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
-        let now = Utc::now();
+        let now = Local::now();
         let (reading, stale) = if self.demo_mode {
-            (Some(self.demo.attendance(now)), false)
+            (Some(self.demo.attendance(now.to_utc())), false)
         } else {
             self.live
                 .attendance
                 .as_ref()
                 .map_or((None, false), |reading| {
-                    (Some(reading.value), !reading.fresh())
+                    let age = TimeDelta::from_std(reading.as_of.elapsed()).unwrap_or_default();
+                    let stale = !reading.fresh() || (now - age).date_naive() != now.date_naive();
+                    let mut attendance = reading.value;
+                    if !stale && attendance.state == AttendanceState::CheckedIn {
+                        // Count time since the poll so the estimate holds between refreshes.
+                        attendance.hours_today += age.as_seconds_f64() / 3600.;
+                    }
+                    (Some(attendance), stale)
                 })
         };
         let (label, dot) = match reading.map(|value| value.state) {
@@ -1278,6 +1285,8 @@ impl Desktop {
         };
 
         let target = f64::from(self.preferences.daily_target_minutes) / 60.;
+        let (leave, leave_detail) = leave_at(now, reading.filter(|_| !stale), target);
+        let leave_unavailable = leave.is_none();
         let worked = reading.map(|reading| reading.hours_today);
         let reached = worked.is_some_and(|hours| hours >= target);
         let fraction = worked.map_or(0., |hours| (hours / target).clamp(0., 1.)) as f32;
@@ -1351,6 +1360,13 @@ impl Desktop {
                             .text_size(px(13.))
                             .text_color(theme.text_muted)
                             .child(format!("of {} today", duration_text(target, false))),
+                    )
+                    .child(
+                        div().ml_auto().flex_none().pb(px(2.)).child(
+                            Btn::new("change-target", "Change target", Command::Settings(true))
+                                .kind(Kind::Ghost)
+                                .render(theme, cx),
+                        ),
                     ),
             )
             .child(
@@ -1378,26 +1394,19 @@ impl Desktop {
             .flex_col()
             .child(detail_row(
                 theme,
-                "Extra-hours balance",
+                "Leave at",
+                leave_detail,
+                leave.unwrap_or_else(|| "—".into()),
+                leave_unavailable,
+            ))
+            .child(div().h(px(1.)).bg(theme.border_variant))
+            .child(detail_row(
+                theme,
+                "Total overtime",
                 balance_detail,
                 balance,
                 !balance_current,
-            ))
-            .child(div().h(px(1.)).bg(theme.border_variant))
-            .child(
-                detail_row(
-                    theme,
-                    "Daily target",
-                    "Today's progress is measured against it",
-                    duration_text(target, false),
-                    false,
-                )
-                .child(
-                    Btn::new("change-target", "Change", Command::Settings(true))
-                        .kind(Kind::Ghost)
-                        .render(theme, cx),
-                ),
-            );
+            ));
 
         let refreshing = self.live.reading_attendance && !self.demo_mode;
         let action = reading.map_or("Check in", |reading| reading.state.action_label());
@@ -2247,7 +2256,7 @@ fn detail_row(
 ) -> Div {
     div()
         .px_4()
-        .py_3()
+        .py_2()
         .flex()
         .items_center()
         .gap_3()
@@ -2283,6 +2292,34 @@ fn updated_text(elapsed: Duration) -> String {
 
 fn target_field_text(minutes: u32) -> String {
     format!("{}:{:02}", minutes / 60, minutes % 60)
+}
+
+fn leave_at<Tz: TimeZone>(
+    now: DateTime<Tz>,
+    attendance: Option<Attendance>,
+    target_hours: f64,
+) -> (Option<String>, &'static str) {
+    let Some(attendance) = attendance else {
+        return (None, "Awaiting current attendance");
+    };
+    let checked_in = attendance.state == AttendanceState::CheckedIn;
+    let remaining = target_hours - attendance.hours_today;
+    if remaining <= 0. {
+        let value = if checked_in { "Now" } else { "Done" };
+        return (Some(value.into()), "Target reached");
+    }
+
+    let today = now.date_naive();
+    let finish = now + TimeDelta::seconds((remaining * 3600.).round() as i64);
+    if finish.date_naive() != today {
+        return (None, "Target would be reached after midnight");
+    }
+    let detail = if checked_in {
+        "If you stay checked in"
+    } else {
+        "If you check in now"
+    };
+    (Some(finish.time().format("%H:%M").to_string()), detail)
 }
 
 fn duration_text(hours: f64, signed: bool) -> String {
@@ -2377,5 +2414,43 @@ mod tests {
         assert_eq!(duration_text(-25.5, true), "−25:30");
         assert_eq!(duration_text(12.5, true), "+12:30");
         assert_eq!(duration_text(0., true), "00:00");
+    }
+
+    #[test]
+    fn leave_time_projects_current_and_future_shifts_against_the_daily_target() {
+        let now = DateTime::parse_from_rfc3339("2026-06-05T14:42:00+02:00").unwrap();
+        let mut attendance = Demo {
+            worked_before_shift: 6.4,
+            since: None,
+        }
+        .attendance(now.to_utc());
+        assert_eq!(
+            leave_at(now, Some(attendance), 8.5),
+            (Some("16:48".into()), "If you check in now")
+        );
+        assert_eq!(
+            leave_at(now, Some(attendance), 6.0),
+            (Some("Done".into()), "Target reached")
+        );
+
+        attendance.state = AttendanceState::CheckedIn;
+        assert_eq!(
+            leave_at(now, Some(attendance), 8.0),
+            (Some("16:18".into()), "If you stay checked in")
+        );
+        assert_eq!(
+            leave_at(now, Some(attendance), 6.4),
+            (Some("Now".into()), "Target reached")
+        );
+        assert_eq!(
+            leave_at(now, None, 8.5),
+            (None, "Awaiting current attendance")
+        );
+
+        let night = DateTime::parse_from_rfc3339("2026-06-05T21:54:00+02:00").unwrap();
+        assert_eq!(
+            leave_at(night, Some(attendance), 8.5),
+            (None, "Target would be reached after midnight")
+        );
     }
 }

@@ -1,6 +1,6 @@
 # wOdoo
 
-wOdoo is a Windows 11 x64 attendance client for Odoo 19, built in Rust with GPUI. It shows whether you are checked in, your local check-in time, hours worked today, and the remaining extra-hours balance. Check in and out from the app or the optional Doodoo USB display.
+wOdoo is a Windows 11 x64 attendance client for Odoo 19, built in Rust with GPUI. It shows whether you are checked in, your local check-in time, hours worked today, when you can finish, and your total overtime balance. Check in and out from the app or the optional Doodoo USB display.
 
 ## Run locally
 
@@ -14,7 +14,7 @@ You can also run `cargo run --release --locked` directly with Cargo.
 
 A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, **Ctrl+,** to open settings, and **Escape** to cancel or close settings.
 
-Today's worked time is shown against a daily target, 8:30 by default. Change it in **Settings** (the gear in the title bar). The window follows the Windows light or dark app setting.
+Today's worked time is shown against a daily target, 8:30 by default. Change it in **Settings** (the gear in the title bar). **Leave at** estimates when you'll reach that target if you stay checked in or check in now. Once you reach it, the row shows **Now** while you're checked in or **Done** after you check out. The window follows the Windows light or dark app setting.
 
 The status bar shows PC activity in every mode, including while signed out. wOdoo checks the current Windows session once a second while the window is visible or the display is enabled. It shows **PC idle** after 10 seconds without input. A long read or call can show as idle. Activity readings stay in memory on this PC. Detection is on by default. Toggle it in **Settings** or press **Alt+A**. The preference is saved on this PC.
 
@@ -26,7 +26,7 @@ If Odoo allows web attendance and confirms you are checked out, recent PC input 
 2. Complete your regular sign-in in the dedicated Edge window. Check the displayed employee and company.
 3. Use **Check in**, **Check out**, or **Ctrl+B** when Odoo allows web attendance. Confirm the action in wOdoo.
 
-The balance shows signed remaining compensable overtime through yesterday, after Odoo's time-off deductions and reservations, using the employee's Odoo timezone. Some Odoo installations lack the Time Off integration or the required read permissions. In that case, the balance displays **Unavailable** or retains the last reading marked **Stale**.
+**Total overtime** shows signed remaining compensable overtime through yesterday, after Odoo's time-off deductions and reservations, using the employee's Odoo timezone. Some Odoo installations lack the Time Off integration or the required read permissions. In that case, the balance displays **Unavailable** or retains the last reading marked **Stale**.
 
 wOdoo stores the server URL and its settings (`preferences.json`) under `%LOCALAPPDATA%\wOdoo` with an `%APPDATA%` fallback. Its dedicated Edge profile stays in that directory and can remember sign-in according to your organization's browser policy. The HTTP client keeps the Odoo session in process memory. **Disconnect**, in Settings, clears the app session.
 
