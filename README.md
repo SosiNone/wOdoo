@@ -47,6 +47,14 @@ cargo test --locked --lib windows_odoo_browser_handoff_and_remembered_session --
 
 Automated tests use fictional records and a local HTTP fixture. The ignored test launches headless Edge with a temporary profile to check session handoff, remembered sign-in, and cleanup on cancellation. The default Windows pilot executable can be built with `cargo build --locked --release`.
 
+## App icon
+
+The icon shows the IBM Plex Sans **w** above the worked-time bar, in the dark theme's colours. Its sources are in `assets/icon`: `wodoo.svg` for 32 px and larger, and `wodoo-small.svg`, aligned to a 16 px grid, for 16 to 24 px. `build.rs` embeds `wodoo.ico` as icon resource 1. Explorer shows it for the executable, and GPUI uses it for the window and the taskbar. The title bar draws the same mark in the current theme. After changing an SVG, rebuild the `.ico` with headless Edge:
+
+```powershell
+powershell -File assets/icon/render.ps1
+```
+
 ## Source provenance
 
 The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The GPUI desktop and pilot controls live in this project.

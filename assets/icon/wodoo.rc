@@ -1,0 +1,2 @@
+// Icon resource 1 is what Windows shows for the exe, and what GPUI loads for the window and taskbar.
+1 ICON "wodoo.ico"

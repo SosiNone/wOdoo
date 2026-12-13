@@ -1667,20 +1667,42 @@ fn caption(
         .child(glyph)
 }
 
+/// The app icon (`assets/icon/wodoo.svg`) in the theme's colours: the w over a worked-time bar.
 fn logo(theme: &Theme) -> Div {
     div()
         .flex_none()
         .size(px(18.))
         .rounded(px(4.))
-        .bg(theme.accent)
+        .border_1()
+        .border_color(theme.border)
+        .bg(theme.card)
         .flex()
+        .flex_col()
         .items_center()
         .justify_center()
-        .text_color(theme.on_accent)
-        .text_size(px(12.))
-        .line_height(px(18.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child("w")
+        .gap(px(1.))
+        .child(
+            div()
+                .text_color(theme.text)
+                .text_size(px(11.))
+                .line_height(px(8.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .child("w"),
+        )
+        .child(
+            div()
+                .w(px(10.))
+                .h(px(2.))
+                .rounded_full()
+                .bg(theme.track)
+                .child(
+                    div()
+                        .h_full()
+                        .w(relative(0.75))
+                        .rounded_full()
+                        .bg(theme.accent),
+                ),
+        )
 }
 
 fn chip(text: &'static str, tone: Tone) -> Div {
