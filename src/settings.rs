@@ -83,12 +83,14 @@ const PREFERENCES_FILE: &str = "preferences.json";
 #[serde(default)]
 pub struct Preferences {
     pub daily_target_minutes: u32,
+    pub pc_activity: bool,
 }
 
 impl Default for Preferences {
     fn default() -> Self {
         Self {
             daily_target_minutes: DEFAULT_DAILY_TARGET_MINUTES,
+            pc_activity: true,
         }
     }
 }
@@ -178,11 +180,30 @@ mod tests {
             Preferences::load_from(dir.path()).unwrap(),
             Preferences::default()
         );
-        let saved = Preferences {
-            daily_target_minutes: 450,
+        assert!(Preferences::default().pc_activity);
+        fs::write(
+            dir.path().join(PREFERENCES_FILE),
+            r#"{"daily_target_minutes":450}"#,
+        )
+        .unwrap();
+        let legacy = Preferences::load_from(dir.path()).unwrap();
+        assert_eq!(legacy.daily_target_minutes, 450);
+        assert!(legacy.pc_activity);
+
+        let disabled = Preferences {
+            pc_activity: false,
+            ..legacy
         };
-        saved.save_to(dir.path()).unwrap();
-        assert_eq!(Preferences::load_from(dir.path()).unwrap(), saved);
+        disabled.save_to(dir.path()).unwrap();
+        assert_eq!(Preferences::load_from(dir.path()).unwrap(), disabled);
+
+        let updated_target = Preferences {
+            daily_target_minutes: 480,
+            ..disabled
+        };
+        updated_target.save_to(dir.path()).unwrap();
+        assert_eq!(Preferences::load_from(dir.path()).unwrap(), updated_target);
+
         fs::write(
             dir.path().join(PREFERENCES_FILE),
             r#"{"daily_target_minutes":0}"#,

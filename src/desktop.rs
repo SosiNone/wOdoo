@@ -1,7 +1,9 @@
+mod activity;
 mod text_field;
 mod theme;
 
 use self::{
+    activity::{PcActivity, Status},
     text_field::{FieldSpec, TextField},
     theme::{ICON_FONT, MONO_FONT, Theme, Tone, UI_FONT, icon},
 };
@@ -33,6 +35,7 @@ actions!(
         FocusNext,
         FocusPrevious,
         ToggleSettings,
+        TogglePcActivity,
         SaveTarget
     ]
 );
@@ -41,6 +44,7 @@ const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const STALE_AFTER: Duration = Duration::from_secs(65);
 const TITLE_BAR_HEIGHT: f32 = 34.;
 const STATUS_BAR_HEIGHT: f32 = 26.;
+const PC_ACTIVITY_SAVE_FAILED: &str = "Could not save PC activity on this PC.";
 
 pub fn run() {
     let staging = match staging_argument() {
@@ -124,6 +128,7 @@ struct Live {
     balance_again: bool,
     recording: bool,
     last_refresh: Option<Instant>,
+    check_in_reminder: bool,
 }
 
 impl Live {
@@ -145,17 +150,28 @@ impl Live {
 
     fn set_attendance(&mut self, attendance: Attendance) -> bool {
         let changed_employee = self.employee_id() != Some(attendance.employee_id);
+        self.check_in_reminder &= !changed_employee && self.verified_checked_out();
         if changed_employee {
             self.balance = None;
         }
         self.attendance = Some(Reading::new(attendance));
+        self.check_in_reminder &= self.verified_checked_out();
         changed_employee
+    }
+
+    fn verified_checked_out(&self) -> bool {
+        self.attendance.as_ref().is_some_and(|reading| {
+            reading.fresh()
+                && reading.value.state == AttendanceState::CheckedOut
+                && reading.value.display_systray
+        })
     }
 
     fn fail_attendance(&mut self, error: Failure) {
         if error.expired {
             self.reset();
         }
+        self.check_in_reminder = false;
         if let Some(reading) = self.attendance.as_mut() {
             reading.stale = true;
         }
@@ -232,6 +248,7 @@ enum Command {
     Confirm,
     Cancel,
     Settings(bool),
+    TogglePcActivity,
     SaveTarget,
 }
 
@@ -243,7 +260,8 @@ struct Desktop {
     staging: Option<ConnectionTarget>,
     url: Entity<TextField>,
     target: Entity<TextField>,
-    target_minutes: u32,
+    preferences: Preferences,
+    activity: PcActivity,
     target_error: Option<&'static str>,
     settings_open: bool,
     confirmation: Option<Confirmation>,
@@ -319,7 +337,8 @@ impl Desktop {
                     cx,
                 )
             }),
-            target_minutes: preferences.daily_target_minutes,
+            preferences,
+            activity: PcActivity::default(),
             target_error: None,
             settings_open: false,
             confirmation: None,
@@ -330,12 +349,14 @@ impl Desktop {
         if preferences_notice.is_some() {
             view.set_notice(preferences_notice);
         }
+        view.sample_pc_activity();
         cx.bind_keys([
             KeyBinding::new("tab", FocusNext, Some("Attendance")),
             KeyBinding::new("shift-tab", FocusPrevious, Some("Attendance")),
             KeyBinding::new("ctrl-r", Refresh, Some("Attendance")),
             KeyBinding::new("ctrl-b", AttendanceAction, Some("Attendance")),
             KeyBinding::new("ctrl-,", ToggleSettings, Some("Attendance")),
+            KeyBinding::new("alt-a", TogglePcActivity, Some("Attendance")),
             KeyBinding::new("escape", Cancel, Some("Attendance")),
             KeyBinding::new("enter", Connect, Some("OdooUrl")),
             KeyBinding::new("enter", SaveTarget, Some("DailyTarget")),
@@ -382,7 +403,7 @@ impl Desktop {
         self.target_error = None;
         let focus = if open {
             self.confirmation = None;
-            let text = target_field_text(self.target_minutes);
+            let text = target_field_text(self.preferences.daily_target_minutes);
             self.target.update(cx, |field, _| field.set_value(text));
             self.target.read(cx).focus.clone()
         } else {
@@ -401,15 +422,64 @@ impl Desktop {
         };
         let preferences = Preferences {
             daily_target_minutes: minutes,
+            ..self.preferences
         };
         match preferences.save() {
             Ok(()) => {
-                self.target_minutes = minutes;
+                self.preferences = preferences;
                 self.open_settings(false, window, cx);
                 self.set_notice(Some(Notice::info("Daily target saved.")));
             }
             Err(error) => self.target_error = Some(error.message),
         }
+    }
+
+    fn toggle_pc_activity(&mut self) {
+        let preferences = Preferences {
+            pc_activity: !self.preferences.pc_activity,
+            ..self.preferences
+        };
+        if preferences.save().is_err() {
+            self.set_notice(Some(Notice::warning(PC_ACTIVITY_SAVE_FAILED)));
+            return;
+        }
+        if self
+            .notice()
+            .is_some_and(|notice| notice.text == PC_ACTIVITY_SAVE_FAILED)
+        {
+            self.set_notice(None);
+        }
+        self.preferences = preferences;
+        self.activity = PcActivity::default();
+        self.live.check_in_reminder = false;
+        self.sample_pc_activity();
+    }
+
+    fn reminder_eligible(&self) -> bool {
+        self.preferences.pc_activity
+            && !self.demo_mode
+            && self.live.session.is_some()
+            && self.confirmation.is_none()
+            && !self.live.recording
+            && self.live.verified_checked_out()
+    }
+
+    fn sample_pc_activity(&mut self) {
+        if self.preferences.pc_activity {
+            let eligible = self.reminder_eligible();
+            self.live.check_in_reminder = self.activity.sample(
+                Instant::now(),
+                activity::read_idle_duration(),
+                eligible,
+                self.live.check_in_reminder,
+            );
+        }
+    }
+
+    fn show_check_in_reminder(&self) -> bool {
+        self.live.check_in_reminder
+            && self.reminder_eligible()
+            && self.activity.reminder_current(Instant::now())
     }
 
     fn live_punches_enabled(&self) -> bool {
@@ -426,16 +496,17 @@ impl Desktop {
     }
 
     fn tick(&mut self, cx: &mut Context<Self>) {
-        if self.demo_mode {
-            cx.notify();
-        } else if self.live.session.is_some() {
-            if self
+        self.sample_pc_activity();
+        let connected = !self.demo_mode && self.live.session.is_some();
+        if connected
+            && self
                 .live
                 .last_refresh
                 .is_none_or(|at| at.elapsed() >= REFRESH_INTERVAL)
-            {
-                self.refresh(cx);
-            }
+        {
+            self.refresh(cx);
+        }
+        if self.preferences.pc_activity || self.demo_mode || connected {
             cx.notify();
         }
     }
@@ -600,6 +671,7 @@ impl Desktop {
             && self.confirmation.is_none()
             && !self.settings_open
         {
+            self.live.check_in_reminder = false;
             self.confirmation = Some(Confirmation {
                 attendance,
                 without_gps: attendance.device_tracking_enabled,
@@ -684,6 +756,7 @@ impl Desktop {
             Command::Mode(demo) if self.demo_mode != demo && !self.live.recording => {
                 self.confirmation = None;
                 self.settings_open = false;
+                self.live.check_in_reminder = false;
                 if self.live.login.is_some() {
                     self.live.reset();
                 }
@@ -728,6 +801,7 @@ impl Desktop {
                 }
             }
             Command::Settings(open) => self.open_settings(open, window, cx),
+            Command::TogglePcActivity => self.toggle_pc_activity(),
             Command::SaveTarget => self.save_target(window, cx),
             _ => {}
         }
@@ -819,6 +893,11 @@ impl Desktop {
     }
 
     fn status_bar(&self, theme: &Theme) -> Div {
+        let activity = self.activity.status(self.preferences.pc_activity);
+        let activity_color = match activity {
+            Status::Active => theme.info.fg,
+            _ => theme.text_muted,
+        };
         let (text, color, dot): (SharedString, Rgba, Option<Rgba>) = match self.notice() {
             Some(notice) if notice.warning => {
                 (notice.text.into(), theme.warning.fg, Some(theme.warning.fg))
@@ -878,6 +957,12 @@ impl Desktop {
                         row.child(div().flex_none().size(px(6.)).rounded_full().bg(color))
                     })
                     .child(div().truncate().text_color(color).child(text)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .text_color(activity_color)
+                    .child(activity.label()),
             )
             .children(freshness.map(|text| {
                 div()
@@ -944,7 +1029,7 @@ impl Desktop {
                 })
         };
 
-        let target = f64::from(self.target_minutes) / 60.;
+        let target = f64::from(self.preferences.daily_target_minutes) / 60.;
         let worked = reading.map(|reading| reading.hours_today);
         let reached = worked.is_some_and(|hours| hours >= target);
         let fraction = worked.map_or(0., |hours| (hours / target).clamp(0., 1.)) as f32;
@@ -989,6 +1074,20 @@ impl Desktop {
                     .children(since.map(|since| muted(theme, since)))
                     .when(stale, |row| {
                         row.child(div().ml_auto().child(chip("Stale", theme.warning)))
+                    })
+                    .when(self.show_check_in_reminder(), |row| {
+                        let text = if self.live_punches_enabled() {
+                            "Remember to check in"
+                        } else {
+                            "Check in through Odoo"
+                        };
+                        row.child(
+                            div()
+                                .id("check-in-reminder")
+                                .role(Role::Status)
+                                .ml_auto()
+                                .child(chip(text, theme.warning)),
+                        )
                     }),
             )
             .child(
@@ -1250,6 +1349,7 @@ impl Desktop {
                 (!value.is_empty()).then_some(value)
             });
         let connected = !self.demo_mode && self.live.session.is_some();
+        let activity_enabled = self.preferences.pc_activity;
         div()
             .flex()
             .flex_col()
@@ -1321,7 +1421,32 @@ impl Desktop {
                                 .text_color(theme.error.fg)
                                 .child(error),
                         )
-                    }),
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .gap_3()
+                            .border_t_1()
+                            .border_color(theme.border_variant)
+                            .pt_2()
+                            .child("PC activity")
+                            .child(
+                                Btn::new(
+                                    "pc-activity-toggle",
+                                    if activity_enabled { "Turn off" } else { "Turn on" },
+                                    Command::TogglePcActivity,
+                                )
+                                .hint("Alt+A")
+                                .render(theme, cx)
+                                .aria_label(if activity_enabled {
+                                    "Turn PC activity off"
+                                } else {
+                                    "Turn PC activity on"
+                                }),
+                            ),
+                    ),
             )
             .child(section_label(theme, "Connection"))
             .child(
@@ -1406,6 +1531,9 @@ impl Render for Desktop {
             )
             .on_action(cx.listener(|view, _: &ToggleSettings, window, cx| {
                 view.command(Command::Settings(!view.settings_open), window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &TogglePcActivity, window, cx| {
+                view.command(Command::TogglePcActivity, window, cx)
             }))
             .on_action(cx.listener(|view, _: &SaveTarget, window, cx| {
                 view.command(Command::SaveTarget, window, cx)
@@ -1830,6 +1958,60 @@ mod tests {
         assert_eq!(paused.state, AttendanceState::CheckedOut);
         assert_eq!(paused.hours_today, 6.);
         assert_eq!(paused.last_check_in, None);
+    }
+
+    #[test]
+    fn reminder_survives_refresh_only_for_the_same_verified_checked_out_employee() {
+        let checked_out = Demo {
+            worked_before_shift: 4.,
+            since: None,
+        }
+        .attendance(Utc::now());
+        let live_with_reminder = || Live {
+            attendance: Some(Reading::new(checked_out)),
+            check_in_reminder: true,
+            ..Live::default()
+        };
+
+        let mut live = live_with_reminder();
+        live.reading_attendance = true;
+        assert!(live.verified_checked_out());
+        live.set_attendance(checked_out);
+        assert!(live.check_in_reminder);
+
+        for changed in [
+            Attendance {
+                employee_id: checked_out.employee_id + 1,
+                ..checked_out
+            },
+            Attendance {
+                state: AttendanceState::CheckedIn,
+                ..checked_out
+            },
+            Attendance {
+                display_systray: false,
+                ..checked_out
+            },
+        ] {
+            let mut live = live_with_reminder();
+            live.set_attendance(changed);
+            assert!(!live.check_in_reminder);
+        }
+
+        let mut live = live_with_reminder();
+        live.attendance.as_mut().unwrap().as_of -= STALE_AFTER;
+        assert!(!live.verified_checked_out());
+        live.set_attendance(checked_out);
+        assert!(!live.check_in_reminder);
+
+        let mut live = live_with_reminder();
+        live.fail_attendance(Failure::new("Refresh failed."));
+        assert!(!live.verified_checked_out());
+        assert!(!live.check_in_reminder);
+
+        let mut live = live_with_reminder();
+        live.reset();
+        assert!(!live.check_in_reminder);
     }
 
     #[test]

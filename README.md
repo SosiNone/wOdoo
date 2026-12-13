@@ -16,6 +16,10 @@ A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+T
 
 Today's worked time is shown against a daily target, 8:30 by default. Change it in **Settings** (the gear in the title bar). The window follows the Windows light or dark app setting.
 
+The status bar shows PC activity in every mode, including while signed out. wOdoo checks the current Windows session once a second while the window is visible and shows **PC idle** after 10 seconds without input. A long read or call can show as idle. Activity readings stay in memory on this PC. Detection is on by default. Toggle it in **Settings** or press **Alt+A**. The preference is saved on this PC.
+
+If Odoo allows web attendance and confirms you are checked out, recent PC input shows a check-in reminder. In Work it directs you to check in through Odoo. In Staging you can use the existing **Check in** button. The reminder clears after 30 idle seconds or 30 seconds without a valid reading. Activity detection leaves attendance and worked time under the existing Odoo controls.
+
 ## Read-only work pilot
 
 1. Choose **Connect to work**, enter the root HTTPS URL of your Odoo server, and choose **Sign in with Edge**.
@@ -57,6 +61,6 @@ powershell -File assets/icon/render.ps1
 
 ## Source provenance
 
-The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The GPUI desktop and pilot controls live in this project.
+The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The GPUI desktop and pilot controls live in this project.
 
 The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are under the SIL Open Font License, with license texts beside them. Review the ported code's licensing and choose the project license before public release. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.
