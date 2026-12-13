@@ -12,7 +12,9 @@ task run
 
 You can also run `cargo run --release --locked` directly with Cargo.
 
-A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, and **Escape** to cancel.
+A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, **Ctrl+,** to open settings, and **Escape** to cancel or close settings.
+
+Today's worked time is shown against a daily target, 8:30 by default. Change it in **Settings** (the gear in the title bar). The window follows the Windows light or dark app setting.
 
 ## Read-only work pilot
 
@@ -22,7 +24,7 @@ A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+T
 
 The work connection is read-only. The balance shows signed remaining compensable overtime through yesterday, after Odoo's time-off deductions and reservations, using the employee's Odoo timezone. Some Odoo installations lack the Time Off integration or the required read permissions. In that case, the balance displays **Unavailable** or retains the last reading marked **Stale**.
 
-wOdoo stores the server URL under `%LOCALAPPDATA%\wOdoo` with an `%APPDATA%` fallback. Its dedicated Edge profile stays in that directory and can remember sign-in according to your organization's browser policy. The HTTP client keeps the Odoo session in process memory. **Disconnect** clears the app session.
+wOdoo stores the server URL and its settings (`preferences.json`) under `%LOCALAPPDATA%\wOdoo` with an `%APPDATA%` fallback. Its dedicated Edge profile stays in that directory and can remember sign-in according to your organization's browser policy. The HTTP client keeps the Odoo session in process memory. **Disconnect**, in Settings, clears the app session.
 
 ## Test attendance changes
 
@@ -47,4 +49,6 @@ Automated tests use fictional records and a local HTTP fixture. The ignored test
 
 ## Source provenance
 
-The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The GPUI desktop and pilot controls live in this project. Review the ported code's licensing and choose the project license before public release. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.
+The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The GPUI desktop and pilot controls live in this project.
+
+The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are under the SIL Open Font License, with license texts beside them. Review the ported code's licensing and choose the project license before public release. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.

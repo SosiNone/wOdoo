@@ -1,10 +1,15 @@
-mod url_field;
+mod text_field;
+mod theme;
 
-use self::url_field::UrlField;
+use self::{
+    text_field::{FieldSpec, TextField},
+    theme::{ICON_FONT, MONO_FONT, Theme, Tone, UI_FONT, icon},
+};
 use chrono::{DateTime, Local, Utc};
 use gpui::{
-    App, Bounds, Context, Div, Entity, FocusHandle, KeyBinding, QuitMode, Render, Role,
-    TitlebarOptions, Window, WindowBounds, WindowOptions, actions, div, prelude::*, px, rgb, size,
+    App, Bounds, Context, Div, Entity, FocusHandle, FontWeight, Hsla, KeyBinding, QuitMode, Render,
+    Rgba, Role, SharedString, Stateful, Subscription, TitlebarOptions, Window, WindowBounds,
+    WindowControlArea, WindowOptions, actions, div, prelude::*, px, relative, rgb, size,
 };
 use std::{
     sync::{
@@ -14,7 +19,8 @@ use std::{
     time::{Duration, Instant},
 };
 use wodoo::{
-    Attendance, AttendanceState, ConnectionTarget, Failure, Identity, Punch, SavedServer, Session,
+    Attendance, AttendanceState, ConnectionTarget, Failure, Identity, Preferences, Punch,
+    SavedServer, Session, parse_daily_target,
 };
 
 actions!(
@@ -25,21 +31,16 @@ actions!(
         Connect,
         Cancel,
         FocusNext,
-        FocusPrevious
+        FocusPrevious,
+        ToggleSettings,
+        SaveTarget
     ]
 );
 
 const REFRESH_INTERVAL: Duration = Duration::from_secs(30);
 const STALE_AFTER: Duration = Duration::from_secs(65);
-
-const BACKGROUND: u32 = 0x101b21;
-const PANEL: u32 = 0x18272e;
-const LINE: u32 = 0x30434b;
-const TEXT: u32 = 0xedf4f4;
-const MUTED: u32 = 0xa7bac0;
-const ACCENT: u32 = 0x83e6bc;
-const AMBER: u32 = 0xf4c27e;
-const INK: u32 = 0x10251f;
+const TITLE_BAR_HEIGHT: f32 = 34.;
+const STATUS_BAR_HEIGHT: f32 = 26.;
 
 pub fn run() {
     let staging = match staging_argument() {
@@ -52,13 +53,16 @@ pub fn run() {
     gpui_platform::application()
         .with_quit_mode(QuitMode::LastWindowClosed)
         .run(move |cx: &mut App| {
-            let bounds = Bounds::centered(None, size(px(620.), px(590.)), cx);
+            theme::load_fonts(cx);
+            cx.set_global(Theme::for_appearance(cx.window_appearance()));
+            let bounds = Bounds::centered(None, size(px(560.), px(580.)), cx);
             cx.open_window(
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
-                    window_min_size: Some(size(px(490.), px(490.))),
+                    window_min_size: Some(size(px(480.), px(460.))),
                     titlebar: Some(TitlebarOptions {
                         title: Some("wOdoo Attendance".into()),
+                        appears_transparent: true,
                         ..Default::default()
                     }),
                     ..Default::default()
@@ -227,6 +231,8 @@ enum Command {
     RequestPunch,
     Confirm,
     Cancel,
+    Settings(bool),
+    SaveTarget,
 }
 
 struct Desktop {
@@ -235,10 +241,15 @@ struct Desktop {
     demo_notice: Option<Notice>,
     live: Live,
     staging: Option<ConnectionTarget>,
-    url: Entity<UrlField>,
+    url: Entity<TextField>,
+    target: Entity<TextField>,
+    target_minutes: u32,
+    target_error: Option<&'static str>,
+    settings_open: bool,
     confirmation: Option<Confirmation>,
     confirm_focus: FocusHandle,
     switch_focus: FocusHandle,
+    _appearance: Subscription,
 }
 
 impl Drop for Desktop {
@@ -260,11 +271,19 @@ impl Desktop {
             }
         };
         let demo_mode = staging.is_none() && saved.is_none() && notice.is_none();
+        let (preferences, preferences_notice) = match Preferences::load() {
+            Ok(preferences) => (preferences, None),
+            Err(error) => (Preferences::default(), Some(Notice::warning(error.message))),
+        };
         let url_text = saved
             .as_ref()
             .map_or_else(String::new, |target| target.url().to_owned());
         let now = Utc::now();
-        let view = Self {
+        let appearance = cx.observe_window_appearance(window, |_, window, cx| {
+            cx.set_global(Theme::for_appearance(window.appearance()));
+            window.refresh();
+        });
+        let mut view = Self {
             demo_mode,
             demo: Demo {
                 worked_before_shift: 4.4,
@@ -276,18 +295,50 @@ impl Desktop {
                 ..Live::default()
             },
             staging,
-            url: cx.new(|cx| UrlField::new(url_text, cx)),
+            url: cx.new(|cx| {
+                TextField::new(
+                    url_text,
+                    FieldSpec {
+                        id: "odoo-url",
+                        context: "OdooUrl",
+                        label: "Odoo server URL",
+                        placeholder: "https://odoo.example.com",
+                    },
+                    cx,
+                )
+            }),
+            target: cx.new(|cx| {
+                TextField::new(
+                    String::new(),
+                    FieldSpec {
+                        id: "daily-target",
+                        context: "DailyTarget",
+                        label: "Daily target, hours and minutes",
+                        placeholder: "8:30",
+                    },
+                    cx,
+                )
+            }),
+            target_minutes: preferences.daily_target_minutes,
+            target_error: None,
+            settings_open: false,
             confirmation: None,
             confirm_focus: cx.focus_handle(),
             switch_focus: cx.focus_handle(),
+            _appearance: appearance,
         };
+        if preferences_notice.is_some() {
+            view.set_notice(preferences_notice);
+        }
         cx.bind_keys([
             KeyBinding::new("tab", FocusNext, Some("Attendance")),
             KeyBinding::new("shift-tab", FocusPrevious, Some("Attendance")),
             KeyBinding::new("ctrl-r", Refresh, Some("Attendance")),
             KeyBinding::new("ctrl-b", AttendanceAction, Some("Attendance")),
+            KeyBinding::new("ctrl-,", ToggleSettings, Some("Attendance")),
             KeyBinding::new("escape", Cancel, Some("Attendance")),
             KeyBinding::new("enter", Connect, Some("OdooUrl")),
+            KeyBinding::new("enter", SaveTarget, Some("DailyTarget")),
         ]);
         view.switch_focus.focus(window, cx);
         let timer = cx.background_executor().clone();
@@ -308,6 +359,57 @@ impl Desktop {
         })
         .detach();
         view
+    }
+
+    fn notice(&self) -> Option<Notice> {
+        if self.demo_mode {
+            self.demo_notice
+        } else {
+            self.live.notice
+        }
+    }
+
+    fn set_notice(&mut self, notice: Option<Notice>) {
+        if self.demo_mode {
+            self.demo_notice = notice;
+        } else {
+            self.live.notice = notice;
+        }
+    }
+
+    fn open_settings(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.settings_open = open;
+        self.target_error = None;
+        let focus = if open {
+            self.confirmation = None;
+            let text = target_field_text(self.target_minutes);
+            self.target.update(cx, |field, _| field.set_value(text));
+            self.target.read(cx).focus.clone()
+        } else {
+            self.switch_focus.clone()
+        };
+        focus.focus(window, cx);
+    }
+
+    fn save_target(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let minutes = match parse_daily_target(&self.target.read(cx).value) {
+            Ok(minutes) => minutes,
+            Err(error) => {
+                self.target_error = Some(error.message);
+                return;
+            }
+        };
+        let preferences = Preferences {
+            daily_target_minutes: minutes,
+        };
+        match preferences.save() {
+            Ok(()) => {
+                self.target_minutes = minutes;
+                self.open_settings(false, window, cx);
+                self.set_notice(Some(Notice::info("Daily target saved.")));
+            }
+            Err(error) => self.target_error = Some(error.message),
+        }
     }
 
     fn live_punches_enabled(&self) -> bool {
@@ -496,6 +598,7 @@ impl Desktop {
     fn request_punch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(attendance) = self.punch_candidate()
             && self.confirmation.is_none()
+            && !self.settings_open
         {
             self.confirmation = Some(Confirmation {
                 attendance,
@@ -580,6 +683,7 @@ impl Desktop {
         match command {
             Command::Mode(demo) if self.demo_mode != demo && !self.live.recording => {
                 self.confirmation = None;
+                self.settings_open = false;
                 if self.live.login.is_some() {
                     self.live.reset();
                 }
@@ -595,6 +699,7 @@ impl Desktop {
             Command::SignIn => self.sign_in(cx),
             Command::Disconnect if !self.live.recording => {
                 self.confirmation = None;
+                self.settings_open = false;
                 self.live.reset();
                 let focus = if self.staging.is_some() {
                     self.switch_focus.clone()
@@ -615,17 +720,174 @@ impl Desktop {
             Command::Cancel => {
                 if self.confirmation.take().is_some() {
                     self.switch_focus.focus(window, cx);
+                } else if self.settings_open {
+                    self.open_settings(false, window, cx);
                 } else if !self.demo_mode && self.live.login.is_some() {
                     self.live.reset();
                     self.live.notice = Some(Notice::info("Sign-in cancelled."));
                 }
             }
+            Command::Settings(open) => self.open_settings(open, window, cx),
+            Command::SaveTarget => self.save_target(window, cx),
             _ => {}
         }
         cx.notify();
     }
 
-    fn dashboard(&self, cx: &mut Context<Self>) -> Div {
+    fn mode(&self, theme: &Theme) -> (&'static str, Tone) {
+        if self.demo_mode {
+            ("Demo", theme.info)
+        } else if self.live_punches_enabled() {
+            ("Staging", theme.warning)
+        } else {
+            (
+                "Read-only",
+                Tone {
+                    fg: theme.text_muted,
+                    bg: theme.element,
+                    border: theme.border,
+                },
+            )
+        }
+    }
+
+    fn title_bar(&self, window: &Window, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let (mode, tone) = self.mode(theme);
+        let switch_label = if !self.demo_mode {
+            "Open demo"
+        } else if self.staging.is_some() {
+            "Open staging"
+        } else {
+            "Connect to work"
+        };
+        div()
+            .flex_none()
+            .h(px(TITLE_BAR_HEIGHT))
+            .flex()
+            .items_center()
+            .bg(theme.chrome)
+            .border_b_1()
+            .border_color(theme.border_variant)
+            .child(
+                // Only this region drags the window, so the buttons beside it still take clicks.
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .h_full()
+                    .pl_3()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .window_control_area(WindowControlArea::Drag)
+                    .child(logo(theme))
+                    .child(
+                        div()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("wOdoo"),
+                    )
+                    .child(chip(mode, tone)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1()
+                    .px_1()
+                    .child(
+                        Btn::new("mode", switch_label, Command::Mode(!self.demo_mode))
+                            .kind(Kind::Ghost)
+                            .disabled(self.live.recording)
+                            .render(theme, cx)
+                            .track_focus(&self.switch_focus),
+                    )
+                    .child(
+                        Btn::new(
+                            "settings",
+                            "Settings",
+                            Command::Settings(!self.settings_open),
+                        )
+                        .kind(Kind::Ghost)
+                        .icon(icon::SETTINGS)
+                        .icon_only()
+                        .selected(self.settings_open)
+                        .render(theme, cx),
+                    ),
+            )
+            .child(caption_buttons(window.is_maximized(), theme))
+    }
+
+    fn status_bar(&self, theme: &Theme) -> Div {
+        let (text, color, dot): (SharedString, Rgba, Option<Rgba>) = match self.notice() {
+            Some(notice) if notice.warning => {
+                (notice.text.into(), theme.warning.fg, Some(theme.warning.fg))
+            }
+            Some(notice) => (notice.text.into(), theme.text_muted, Some(theme.info.fg)),
+            None => {
+                let text = if self.demo_mode {
+                    "Demo · fictional data"
+                } else if self.live.session.is_some() {
+                    if self.live_punches_enabled() {
+                        "Connected to staging"
+                    } else {
+                        "Connected · read-only"
+                    }
+                } else if self.live.login.is_some() {
+                    "Waiting for sign-in in Edge…"
+                } else {
+                    "Not connected"
+                };
+                (text.into(), theme.text_muted, None)
+            }
+        };
+        let freshness = (!self.demo_mode && self.live.session.is_some())
+            .then(|| {
+                if self.live.reading_attendance {
+                    Some("Refreshing…".to_owned())
+                } else {
+                    self.live
+                        .attendance
+                        .as_ref()
+                        .map(|reading| updated_text(reading.as_of.elapsed()))
+                }
+            })
+            .flatten();
+        div()
+            .flex_none()
+            .h(px(STATUS_BAR_HEIGHT))
+            .px_3()
+            .flex()
+            .items_center()
+            .gap_3()
+            .bg(theme.chrome)
+            .border_t_1()
+            .border_color(theme.border_variant)
+            .text_size(px(12.))
+            .text_color(theme.text_muted)
+            .child(
+                div()
+                    .id("notice")
+                    .role(Role::Status)
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .when_some(dot, |row, color| {
+                        row.child(div().flex_none().size(px(6.)).rounded_full().bg(color))
+                    })
+                    .child(div().truncate().text_color(color).child(text)),
+            )
+            .children(freshness.map(|text| {
+                div()
+                    .flex_none()
+                    .text_color(theme.text_placeholder)
+                    .child(text)
+            }))
+    }
+
+    fn dashboard(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         let now = Utc::now();
         let (reading, stale) = if self.demo_mode {
             (Some(self.demo.attendance(now)), false)
@@ -637,24 +899,19 @@ impl Desktop {
                     (Some(reading.value), !reading.fresh())
                 })
         };
-        let (label, color) = match reading.map(|value| value.state) {
-            Some(AttendanceState::CheckedIn) => ("Checked in", ACCENT),
-            Some(AttendanceState::CheckedOut) => ("Checked out", AMBER),
-            None if self.live.reading_attendance => ("Loading attendance…", MUTED),
-            None => ("Attendance unavailable", MUTED),
+        let (label, dot) = match reading.map(|value| value.state) {
+            Some(AttendanceState::CheckedIn) => ("Checked in", theme.success.fg),
+            Some(AttendanceState::CheckedOut) => ("Checked out", theme.text_placeholder),
+            None if self.live.reading_attendance => ("Loading attendance…", theme.text_placeholder),
+            None => ("Attendance unavailable", theme.text_placeholder),
         };
         let since = reading
             .as_ref()
             .filter(|reading| reading.state == AttendanceState::CheckedIn)
             .and_then(|reading| reading.last_check_in)
-            .map(|time| {
-                format!(
-                    "Since {} local time",
-                    time.with_timezone(&Local).format("%H:%M")
-                )
-            });
-        let (balance, balance_detail) = if self.demo_mode {
-            ("+12:30".into(), "Through yesterday")
+            .map(|time| format!("since {}", time.with_timezone(&Local).format("%H:%M")));
+        let (balance, balance_detail, balance_current) = if self.demo_mode {
+            ("+12:30".into(), "Through yesterday", true)
         } else if let Some(reading) = self.live.balance.as_ref() {
             (
                 duration_text(reading.value, true),
@@ -663,6 +920,7 @@ impl Desktop {
                 } else {
                     "Stale · through yesterday"
                 },
+                reading.fresh(),
             )
         } else {
             (
@@ -672,106 +930,145 @@ impl Desktop {
                 } else {
                     "Unavailable"
                 },
+                false,
             )
         };
-        let attendance_detail = if stale {
-            "Stale · last confirmed status"
-        } else {
-            "Attendance status"
-        };
-        let employer = if self.demo_mode {
-            "Fictional employee · Demo company".to_owned()
+        let (name, company) = if self.demo_mode {
+            ("Fictional employee".to_owned(), "Demo company".to_owned())
         } else {
             self.live
                 .identity
                 .as_ref()
-                .map_or_else(String::new, |identity| {
-                    format!("{} · {}", identity.name, identity.company)
+                .map_or_else(Default::default, |identity| {
+                    (identity.name.clone(), identity.company.clone())
                 })
         };
-        let status = panel()
-            .p_5()
-            .flex()
-            .items_center()
-            .gap_4()
-            .child(
-                div()
-                    .size(px(43.))
-                    .rounded_full()
-                    .border_1()
-                    .border_color(rgb(LINE))
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(div().size(px(12.)).rounded_full().bg(rgb(if stale {
-                        MUTED
-                    } else {
-                        color
-                    }))),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(label_text(attendance_detail))
-                    .child(
-                        div()
-                            .text_2xl()
-                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                            .child(label),
-                    )
-                    .children(since.map(label_text)),
-            );
-        let refresh_label = if self.live.reading_attendance && !self.demo_mode {
-            "Refreshing…"
-        } else {
-            "Refresh"
+
+        let target = f64::from(self.target_minutes) / 60.;
+        let worked = reading.map(|reading| reading.hours_today);
+        let reached = worked.is_some_and(|hours| hours >= target);
+        let fraction = worked.map_or(0., |hours| (hours / target).clamp(0., 1.)) as f32;
+        let (progress_note, percent) = match worked {
+            None => ("Awaiting status".to_owned(), None),
+            Some(hours) if reached => (
+                format!(
+                    "Target reached · {} over",
+                    duration_text(hours - target, false)
+                ),
+                Some(hours / target),
+            ),
+            Some(hours) => (
+                format!("{} left", duration_text(target - hours, false)),
+                Some(hours / target),
+            ),
         };
-        let action = reading.map_or("Check in", |reading| reading.state.action_label());
-        let show_punch = self.demo_mode || self.live_punches_enabled();
-        div()
+        let fill = if stale {
+            theme.text_placeholder
+        } else if reached {
+            theme.success.fg
+        } else {
+            theme.accent
+        };
+
+        let hero = card(theme)
+            .p_4()
             .flex()
             .flex_col()
-            .gap_4()
-            .child(label_text(employer))
-            .child(status)
+            .gap_3()
             .child(
-                div()
-                    .flex()
-                    .gap_3()
-                    .child(metric(
-                        "Worked today",
-                        reading.map_or("—".into(), |reading| {
-                            duration_text(reading.hours_today, false)
-                        }),
-                        if stale {
-                            "Stale"
-                        } else if reading.is_some() {
-                            "Attendance total"
-                        } else {
-                            "Awaiting status"
-                        },
-                    ))
-                    .child(metric("Extra-hours balance", balance, balance_detail)),
-            )
-            .child(if let Some(confirmation) = self.confirmation {
-                self.confirmation_panel(confirmation, cx)
-            } else {
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(button(
-                        "refresh",
-                        refresh_label,
-                        Command::Refresh,
-                        false,
-                        self.live.recording || (!self.demo_mode && self.live.reading_attendance),
-                        cx,
-                    ))
-                    .when(show_punch, |row| {
-                        row.child(button(
+                    .child(div().flex_none().size(px(8.)).rounded_full().bg(if stale {
+                        theme.text_placeholder
+                    } else {
+                        dot
+                    }))
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(label))
+                    .children(since.map(|since| muted(theme, since)))
+                    .when(stale, |row| {
+                        row.child(div().ml_auto().child(chip("Stale", theme.warning)))
+                    }),
+            )
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .gap_2()
+                    .child(
+                        div()
+                            .text_size(px(40.))
+                            .line_height(px(44.))
+                            .text_color(if stale { theme.text_muted } else { theme.text })
+                            .child(worked.map_or("—".into(), |hours| duration_text(hours, false))),
+                    )
+                    .child(
+                        div()
+                            .pb(px(6.))
+                            .text_size(px(13.))
+                            .text_color(theme.text_muted)
+                            .child(format!("of {} today", duration_text(target, false))),
+                    ),
+            )
+            .child(
+                div()
+                    .h(px(6.))
+                    .w_full()
+                    .rounded_full()
+                    .bg(theme.track)
+                    .child(div().h_full().w(relative(fraction)).rounded_full().bg(fill)),
+            )
+            .child(
+                div()
+                    .flex()
+                    .justify_between()
+                    .text_size(px(12.5))
+                    .text_color(theme.text_muted)
+                    .child(progress_note)
+                    .children(
+                        percent.map(|share| div().child(format!("{}%", (share * 100.).floor()))),
+                    ),
+            );
+
+        let details = card(theme)
+            .flex()
+            .flex_col()
+            .child(detail_row(
+                theme,
+                "Extra-hours balance",
+                balance_detail,
+                balance,
+                !balance_current,
+            ))
+            .child(div().h(px(1.)).bg(theme.border_variant))
+            .child(
+                detail_row(
+                    theme,
+                    "Daily target",
+                    "Today's progress is measured against it",
+                    duration_text(target, false),
+                    false,
+                )
+                .child(
+                    Btn::new("change-target", "Change", Command::Settings(true))
+                        .kind(Kind::Ghost)
+                        .render(theme, cx),
+                ),
+            );
+
+        let refreshing = self.live.reading_attendance && !self.demo_mode;
+        let action = reading.map_or("Check in", |reading| reading.state.action_label());
+        let show_punch = self.demo_mode || self.live_punches_enabled();
+        let actions = if let Some(confirmation) = self.confirmation {
+            self.confirmation_panel(confirmation, theme, cx)
+        } else {
+            div()
+                .flex()
+                .gap_2()
+                .when(show_punch, |row| {
+                    row.child(
+                        Btn::new(
                             "punch",
                             if self.live.recording {
                                 "Recording…"
@@ -779,15 +1076,61 @@ impl Desktop {
                                 action
                             },
                             Command::RequestPunch,
-                            true,
-                            self.punch_candidate().is_none(),
-                            cx,
-                        ))
-                    })
-            })
+                        )
+                        .kind(Kind::Primary)
+                        .hint("Ctrl+B")
+                        .grow()
+                        .disabled(self.punch_candidate().is_none())
+                        .render(theme, cx),
+                    )
+                })
+                .child(
+                    Btn::new(
+                        "refresh",
+                        if refreshing {
+                            "Refreshing…"
+                        } else {
+                            "Refresh"
+                        },
+                        Command::Refresh,
+                    )
+                    .icon(icon::REFRESH)
+                    .hint("Ctrl+R")
+                    .disabled(self.live.recording || refreshing)
+                    .render(theme, cx),
+                )
+        };
+
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_end()
+                    .justify_between()
+                    .gap_3()
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .truncate()
+                            .child(name),
+                    )
+                    .child(muted(theme, company).truncate()),
+            )
+            .child(hero)
+            .child(details)
+            .child(actions)
     }
 
-    fn confirmation_panel(&self, confirmation: Confirmation, cx: &mut Context<Self>) -> Div {
+    fn confirmation_panel(
+        &self,
+        confirmation: Confirmation,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let (label, location) = if confirmation.without_gps {
             (
                 "Continue without GPS",
@@ -796,120 +1139,255 @@ impl Desktop {
         } else {
             ("Confirm", None)
         };
-        panel()
+        div()
+            .p_3()
+            .rounded(px(6.))
+            .border_1()
+            .border_color(theme.info.border)
+            .bg(theme.info.bg)
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(format!("{}?", confirmation.attendance.state.action_label())),
+            )
+            .children(location.map(|text| muted(theme, text)))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        Btn::new("confirm", label, Command::Confirm)
+                            .kind(Kind::Primary)
+                            .render(theme, cx)
+                            .track_focus(&self.confirm_focus),
+                    )
+                    .child(
+                        Btn::new("cancel-punch", "Cancel", Command::Cancel)
+                            .hint("Esc")
+                            .render(theme, cx),
+                    ),
+            )
+    }
+
+    fn sign_in_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let pending = self.live.login.is_some();
+        card(theme)
             .p_4()
             .flex()
             .flex_col()
             .gap_3()
             .child(
                 div()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(format!("{}?", confirmation.attendance.state.action_label())),
-            )
-            .children(location.map(label_text))
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(
-                        button("confirm", label, Command::Confirm, true, false, cx)
-                            .track_focus(&self.confirm_focus),
-                    )
-                    .child(button(
-                        "cancel-punch",
-                        "Cancel",
-                        Command::Cancel,
-                        false,
-                        false,
-                        cx,
-                    )),
-            )
-    }
-
-    fn sign_in_panel(&self, cx: &mut Context<Self>) -> Div {
-        let pending = self.live.login.is_some();
-        panel()
-            .flex()
-            .flex_col()
-            .p_5()
-            .gap_4()
-            .child(
-                div()
-                    .text_xl()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("Connect to Odoo"),
             )
-            .child(label_text(if pending {
-                "Complete sign-in in the dedicated Microsoft Edge window."
-            } else {
-                "Use your usual work sign-in in Microsoft Edge."
-            }))
+            .child(muted(
+                theme,
+                if pending {
+                    "Complete sign-in in the dedicated Microsoft Edge window."
+                } else {
+                    "Use your usual work sign-in in Microsoft Edge."
+                },
+            ))
             .when(!pending && self.staging.is_none(), |panel| {
                 panel.child(
                     div()
                         .flex()
                         .flex_col()
-                        .gap_2()
-                        .child(label_text("Odoo server URL"))
+                        .gap(px(6.))
+                        .child(field_label(theme, "Odoo server URL"))
                         .child(self.url.clone()),
                 )
             })
             .when_some(self.staging.as_ref(), |panel, target| {
-                panel.child(label_text(target.url().to_owned()))
+                panel.child(
+                    div()
+                        .font_family(MONO_FONT)
+                        .text_size(px(12.5))
+                        .text_color(theme.text_muted)
+                        .child(target.url().to_owned()),
+                )
             })
             .child(
                 div()
                     .flex()
                     .gap_2()
-                    .child(button(
-                        "sign-in",
-                        if pending {
-                            "Waiting for Edge…"
-                        } else {
-                            "Sign in with Edge"
-                        },
-                        Command::SignIn,
-                        true,
-                        pending,
-                        cx,
-                    ))
+                    .child(
+                        Btn::new(
+                            "sign-in",
+                            if pending {
+                                "Waiting for Edge…"
+                            } else {
+                                "Sign in with Edge"
+                            },
+                            Command::SignIn,
+                        )
+                        .kind(Kind::Primary)
+                        .disabled(pending)
+                        .render(theme, cx),
+                    )
                     .when(pending, |row| {
-                        row.child(button(
-                            "cancel-sign-in",
-                            "Cancel",
-                            Command::Cancel,
-                            false,
-                            false,
-                            cx,
-                        ))
+                        row.child(
+                            Btn::new("cancel-sign-in", "Cancel", Command::Cancel)
+                                .hint("Esc")
+                                .render(theme, cx),
+                        )
                     }),
+            )
+    }
+
+    fn settings_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let server = self
+            .staging
+            .as_ref()
+            .map(|target| target.url().to_owned())
+            .or_else(|| {
+                let value = self.url.read(cx).value.trim().to_owned();
+                (!value.is_empty()).then_some(value)
+            });
+        let connected = !self.demo_mode && self.live.session.is_some();
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        Btn::new("settings-back", "Back", Command::Settings(false))
+                            .kind(Kind::Ghost)
+                            .icon(icon::BACK)
+                            .icon_only()
+                            .render(theme, cx),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(16.))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child("Settings"),
+                    )
+                    .child(
+                        div()
+                            .ml_auto()
+                            .text_size(px(12.))
+                            .text_color(theme.text_placeholder)
+                            .child("Esc to close"),
+                    ),
+            )
+            .child(section_label(theme, "Attendance"))
+            .child(
+                card(theme)
+                    .p_4()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_3()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w(px(0.))
+                                    .flex()
+                                    .flex_col()
+                                    .gap(px(2.))
+                                    .child("Daily target")
+                                    .child(muted(
+                                        theme,
+                                        "Hours and minutes, such as 8:30. Today's progress is measured against it.",
+                                    )),
+                            )
+                            .child(div().w(px(84.)).flex_none().child(self.target.clone()))
+                            .child(
+                                Btn::new("save-target", "Save", Command::SaveTarget)
+                                    .kind(Kind::Primary)
+                                    .render(theme, cx),
+                            ),
+                    )
+                    .when_some(self.target_error, |panel, error| {
+                        panel.child(
+                            div()
+                                .id("target-error")
+                                .role(Role::Status)
+                                .text_size(px(12.5))
+                                .text_color(theme.error.fg)
+                                .child(error),
+                        )
+                    }),
+            )
+            .child(section_label(theme, "Connection"))
+            .child(
+                card(theme).child(
+                    div()
+                        .px_4()
+                        .py_3()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w(px(0.))
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child("Odoo server")
+                                .child(
+                                    div()
+                                        .font_family(MONO_FONT)
+                                        .text_size(px(12.5))
+                                        .text_color(theme.text_muted)
+                                        .truncate()
+                                        .child(server.unwrap_or_else(|| "Not set".to_owned())),
+                                ),
+                        )
+                        .when(connected, |row| {
+                            row.child(
+                                Btn::new("disconnect", "Disconnect", Command::Disconnect)
+                                    .disabled(self.live.recording)
+                                    .render(theme, cx),
+                            )
+                        }),
+                ),
+            )
+            .child(
+                div()
+                    .px_1()
+                    .text_size(px(12.))
+                    .text_color(theme.text_placeholder)
+                    .child("Colours follow the Windows light or dark app setting."),
             )
     }
 }
 
 impl Render for Desktop {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (mode_text, mode_color) = if self.demo_mode {
-            ("Demo", ACCENT)
-        } else if self.live_punches_enabled() {
-            ("Staging", AMBER)
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.global::<Theme>();
+        let body = if self.settings_open {
+            self.settings_panel(&theme, cx)
+        } else if self.demo_mode || self.live.session.is_some() {
+            self.dashboard(&theme, cx)
         } else {
-            ("Work · read-only", MUTED)
+            self.sign_in_panel(&theme, cx)
         };
-        let notice = if self.demo_mode {
-            self.demo_notice
-        } else {
-            self.live.notice
-        };
-        let dashboard = self.demo_mode || self.live.session.is_some();
-        let switch_focus = self.switch_focus.clone();
-        let outer = div()
+        div()
             .id("attendance")
             .key_context("Attendance")
             .size_full()
-            .overflow_y_scroll()
-            .bg(rgb(BACKGROUND))
-            .text_color(rgb(TEXT))
+            .flex()
+            .flex_col()
+            .bg(theme.canvas)
+            .text_color(theme.text)
+            .font_family(UI_FONT)
+            .text_size(px(14.))
             .on_action(cx.listener(|_, _: &FocusNext, window, cx| window.focus_next(cx)))
             .on_action(cx.listener(|_, _: &FocusPrevious, window, cx| window.focus_prev(cx)))
             .on_action(cx.listener(|view, _: &Refresh, window, cx| {
@@ -921,156 +1399,382 @@ impl Render for Desktop {
             .on_action(cx.listener(|view, _: &Connect, window, cx| {
                 view.command(Command::SignIn, window, cx)
             }))
-            .on_action(cx.listener(|view, _: &Cancel, window, cx| {
-                view.command(Command::Cancel, window, cx)
-            }));
-        outer.child(
-            div()
-                .mx_auto()
-                .max_w(px(650.))
-                .p_6()
-                .flex()
-                .flex_col()
-                .gap_5()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .gap_3()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .gap_1()
-                                .child(div().text_color(rgb(mode_color)).text_sm().child(mode_text))
-                                .child(
-                                    div()
-                                        .text_3xl()
-                                        .font_weight(gpui::FontWeight::SEMIBOLD)
-                                        .child("Attendance"),
-                                ),
-                        )
-                        .child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .when(!self.demo_mode && self.live.session.is_some(), |row| {
-                                    row.child(button(
-                                        "disconnect",
-                                        "Disconnect",
-                                        Command::Disconnect,
-                                        false,
-                                        self.live.recording,
-                                        cx,
-                                    ))
-                                })
-                                .child(
-                                    button(
-                                        "mode",
-                                        if self.demo_mode {
-                                            if self.staging.is_some() {
-                                                "Open staging"
-                                            } else {
-                                                "Connect to work"
-                                            }
-                                        } else {
-                                            "Open demo"
-                                        },
-                                        Command::Mode(!self.demo_mode),
-                                        false,
-                                        self.live.recording,
-                                        cx,
-                                    )
-                                    .track_focus(&switch_focus),
-                                ),
-                        ),
-                )
-                .child(if dashboard {
-                    self.dashboard(cx)
-                } else {
-                    self.sign_in_panel(cx)
-                })
-                .when_some(notice, |body, notice| {
-                    body.child(
-                        div()
-                            .id("notice")
-                            .text_sm()
-                            .role(Role::Status)
-                            .text_color(rgb(if notice.warning { AMBER } else { ACCENT }))
-                            .child(notice.text),
-                    )
+            .on_action(
+                cx.listener(|view, _: &Cancel, window, cx| {
+                    view.command(Command::Cancel, window, cx)
                 }),
-        )
+            )
+            .on_action(cx.listener(|view, _: &ToggleSettings, window, cx| {
+                view.command(Command::Settings(!view.settings_open), window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &SaveTarget, window, cx| {
+                view.command(Command::SaveTarget, window, cx)
+            }))
+            .child(self.title_bar(window, &theme, cx))
+            .child(
+                div()
+                    .id("content")
+                    .flex_1()
+                    .min_h(px(0.))
+                    .overflow_y_scroll()
+                    .child(
+                        div()
+                            .w_full()
+                            .max_w(px(640.))
+                            .mx_auto()
+                            .px_5()
+                            .py_4()
+                            .child(body),
+                    ),
+            )
+            .child(self.status_bar(&theme))
     }
 }
 
-fn panel() -> Div {
-    div()
-        .bg(rgb(PANEL))
-        .border_1()
-        .border_color(rgb(LINE))
-        .rounded_lg()
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    /// The one action a view is for, on an accent fill.
+    Primary,
+    Filled,
+    /// No fill until hovered, for toolbars and secondary actions.
+    Ghost,
 }
 
-fn label_text(text: impl Into<gpui::SharedString>) -> Div {
-    div().text_sm().text_color(rgb(MUTED)).child(text.into())
-}
-
-fn metric(label: &'static str, value: String, detail: &'static str) -> Div {
-    panel()
-        .flex_1()
-        .min_w(px(0.))
-        .p_4()
-        .flex()
-        .flex_col()
-        .gap_2()
-        .child(label_text(label))
-        .child(
-            div()
-                .text_2xl()
-                .font_weight(gpui::FontWeight::SEMIBOLD)
-                .child(value),
-        )
-        .child(label_text(detail))
-}
-
-fn button(
+/// A button. `label` is also its accessible name when only the icon shows.
+struct Btn {
     id: &'static str,
     label: &'static str,
     command: Command,
-    primary: bool,
+    kind: Kind,
+    icon: Option<&'static str>,
+    hint: Option<&'static str>,
+    icon_only: bool,
     disabled: bool,
-    cx: &mut Context<Desktop>,
-) -> gpui::Stateful<Div> {
+    selected: bool,
+    grow: bool,
+}
+
+impl Btn {
+    fn new(id: &'static str, label: &'static str, command: Command) -> Self {
+        Self {
+            id,
+            label,
+            command,
+            kind: Kind::Filled,
+            icon: None,
+            hint: None,
+            icon_only: false,
+            disabled: false,
+            selected: false,
+            grow: false,
+        }
+    }
+
+    fn kind(self, kind: Kind) -> Self {
+        Self { kind, ..self }
+    }
+
+    fn icon(self, glyph: &'static str) -> Self {
+        Self {
+            icon: Some(glyph),
+            ..self
+        }
+    }
+
+    /// A keyboard shortcut shown after the label.
+    fn hint(self, hint: &'static str) -> Self {
+        Self {
+            hint: Some(hint),
+            ..self
+        }
+    }
+
+    fn icon_only(self) -> Self {
+        Self {
+            icon_only: true,
+            ..self
+        }
+    }
+
+    fn disabled(self, disabled: bool) -> Self {
+        Self { disabled, ..self }
+    }
+
+    fn selected(self, selected: bool) -> Self {
+        Self { selected, ..self }
+    }
+
+    fn grow(self) -> Self {
+        Self { grow: true, ..self }
+    }
+
+    fn render(self, theme: &Theme, cx: &mut Context<Desktop>) -> Stateful<Div> {
+        let clear = gpui::transparent_black();
+        let ghost = self.kind == Kind::Ghost;
+        let primary = self.kind == Kind::Primary && !self.disabled;
+        let (bg, border, text, hover): (Hsla, Hsla, Hsla, Hsla) = match self.kind {
+            _ if self.disabled => (
+                if ghost { clear } else { theme.element.into() },
+                if ghost {
+                    clear
+                } else {
+                    theme.border_variant.into()
+                },
+                theme.text_placeholder.into(),
+                clear,
+            ),
+            Kind::Primary => (
+                theme.accent.into(),
+                theme.accent.into(),
+                theme.on_accent.into(),
+                theme.accent_hover.into(),
+            ),
+            Kind::Filled => (
+                theme.element.into(),
+                theme.border.into(),
+                theme.text.into(),
+                theme.element_hover.into(),
+            ),
+            Kind::Ghost => (
+                if self.selected {
+                    theme.element_active.into()
+                } else {
+                    clear
+                },
+                clear,
+                theme.text.into(),
+                theme.ghost_hover.into(),
+            ),
+        };
+        let focus_border: Hsla = if primary {
+            theme.text.into()
+        } else {
+            theme.border_focused.into()
+        };
+        let command = self.command;
+        div()
+            .id(self.id)
+            .role(Role::Button)
+            .aria_label(self.label)
+            .tab_stop(!self.disabled)
+            .flex()
+            .flex_none()
+            .when(self.grow, |button| button.flex_1())
+            .items_center()
+            .justify_center()
+            .gap(px(6.))
+            .h(px(if ghost { 26. } else { 32. }))
+            .when(self.icon_only, |button| button.w(px(28.)))
+            .when(!self.icon_only, |button| {
+                button.px(px(if ghost { 8. } else { 12. }))
+            })
+            .rounded(px(4.))
+            .border_1()
+            .border_color(border)
+            .bg(bg)
+            .text_color(text)
+            .text_size(px(13.))
+            .when(primary, |button| button.font_weight(FontWeight::SEMIBOLD))
+            .when_some(self.icon, |button, glyph| {
+                button.child(div().font_family(ICON_FONT).text_size(px(12.)).child(glyph))
+            })
+            .when(!self.icon_only, |button| button.child(self.label))
+            .when_some(self.hint, |button, hint| {
+                button.child(
+                    div()
+                        .text_size(px(11.5))
+                        .font_weight(FontWeight::NORMAL)
+                        .opacity(0.6)
+                        .child(hint),
+                )
+            })
+            .when(!self.disabled, |button| {
+                button
+                    .cursor_pointer()
+                    .hover(move |style| style.bg(hover))
+                    .focus_visible(move |style| style.border_color(focus_border))
+                    .on_click(
+                        cx.listener(move |view, _, window, cx| view.command(command, window, cx)),
+                    )
+            })
+    }
+}
+
+fn caption_buttons(maximized: bool, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .flex_none()
+        .h_full()
+        .child(caption(
+            "minimize",
+            icon::MINIMIZE,
+            WindowControlArea::Min,
+            false,
+            theme,
+        ))
+        .child(caption(
+            "maximize",
+            if maximized {
+                icon::RESTORE
+            } else {
+                icon::MAXIMIZE
+            },
+            WindowControlArea::Max,
+            false,
+            theme,
+        ))
+        .child(caption(
+            "close",
+            icon::CLOSE,
+            WindowControlArea::Close,
+            true,
+            theme,
+        ))
+}
+
+/// A Windows caption button. Windows handles the click through the control area.
+fn caption(
+    id: &'static str,
+    glyph: &'static str,
+    area: WindowControlArea,
+    close: bool,
+    theme: &Theme,
+) -> Stateful<Div> {
+    let hover = if close {
+        theme.close_hover
+    } else {
+        theme.ghost_hover
+    };
     div()
         .id(id)
-        .role(Role::Button)
-        .aria_label(label)
-        .tab_stop(!disabled)
-        .px_3()
-        .py_2()
-        .rounded_md()
-        .border_1()
-        .border_color(rgb(if primary && !disabled { ACCENT } else { LINE }))
-        .bg(rgb(if primary && !disabled { ACCENT } else { PANEL }))
-        .text_color(rgb(if disabled {
-            MUTED
-        } else if primary {
-            INK
-        } else {
-            TEXT
-        }))
-        .text_sm()
-        .font_weight(gpui::FontWeight::SEMIBOLD)
-        .child(label)
-        .when(!disabled, |button| {
-            button
-                .cursor_pointer()
-                .hover(|style| style.bg(rgb(if primary { 0xa3f2d1 } else { 0x263942 })))
-                .focus(|style| style.border_color(rgb(if primary { TEXT } else { ACCENT })))
-                .on_click(cx.listener(move |view, _, window, cx| view.command(command, window, cx)))
+        .w(px(46.))
+        .h_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .font_family(ICON_FONT)
+        .text_size(px(10.))
+        .text_color(theme.text)
+        .window_control_area(area)
+        .hover(move |style| {
+            let style = style.bg(hover);
+            if close {
+                style.text_color(rgb(0xffffff))
+            } else {
+                style
+            }
         })
+        .child(glyph)
+}
+
+fn logo(theme: &Theme) -> Div {
+    div()
+        .flex_none()
+        .size(px(18.))
+        .rounded(px(4.))
+        .bg(theme.accent)
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_color(theme.on_accent)
+        .text_size(px(12.))
+        .line_height(px(18.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child("w")
+}
+
+fn chip(text: &'static str, tone: Tone) -> Div {
+    div()
+        .flex_none()
+        .px(px(6.))
+        .rounded(px(4.))
+        .border_1()
+        .border_color(tone.border)
+        .bg(tone.bg)
+        .text_color(tone.fg)
+        .text_size(px(11.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .child(text)
+}
+
+fn card(theme: &Theme) -> Div {
+    div()
+        .bg(theme.card)
+        .border_1()
+        .border_color(theme.border)
+        .rounded(px(6.))
+}
+
+fn muted(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    div()
+        .text_size(px(12.5))
+        .text_color(theme.text_muted)
+        .child(text.into())
+}
+
+fn field_label(theme: &Theme, text: &'static str) -> Div {
+    div()
+        .text_size(px(12.5))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_muted)
+        .child(text)
+}
+
+fn section_label(theme: &Theme, text: &'static str) -> Div {
+    div()
+        .px_1()
+        .pt_1()
+        .text_size(px(12.))
+        .font_weight(FontWeight::SEMIBOLD)
+        .text_color(theme.text_muted)
+        .child(text)
+}
+
+fn detail_row(
+    theme: &Theme,
+    label: &'static str,
+    detail: &'static str,
+    value: String,
+    dim: bool,
+) -> Div {
+    div()
+        .px_4()
+        .py_3()
+        .flex()
+        .items_center()
+        .gap_3()
+        .child(
+            div()
+                .flex_1()
+                .min_w(px(0.))
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(label)
+                .child(muted(theme, detail)),
+        )
+        .child(
+            div()
+                .text_size(px(17.))
+                .text_color(if dim {
+                    theme.text_placeholder
+                } else {
+                    theme.text
+                })
+                .child(value),
+        )
+}
+
+fn updated_text(elapsed: Duration) -> String {
+    match elapsed.as_secs() {
+        0..5 => "Updated just now".to_owned(),
+        seconds @ 5..60 => format!("Updated {seconds}s ago"),
+        seconds => format!("Updated {} min ago", seconds / 60),
+    }
+}
+
+fn target_field_text(minutes: u32) -> String {
+    format!("{}:{:02}", minutes / 60, minutes % 60)
 }
 
 fn duration_text(hours: f64, signed: bool) -> String {

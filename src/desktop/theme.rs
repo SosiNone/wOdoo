@@ -21,8 +21,12 @@ pub(super) mod icon {
 
 pub(super) fn load_fonts(cx: &App) {
     let fonts: Vec<Cow<'static, [u8]>> = vec![
-        Cow::Borrowed(include_bytes!("../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf")),
-        Cow::Borrowed(include_bytes!("../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf")),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/ibm-plex-sans/IBMPlexSans-Regular.ttf"
+        )),
+        Cow::Borrowed(include_bytes!(
+            "../../assets/fonts/ibm-plex-sans/IBMPlexSans-SemiBold.ttf"
+        )),
         Cow::Borrowed(include_bytes!("../../assets/fonts/lilex/Lilex-Regular.ttf")),
     ];
     if let Err(error) = cx.text_system().add_fonts(fonts) {
@@ -57,6 +61,9 @@ pub(super) struct Theme {
     pub text_muted: Rgba,
     pub text_placeholder: Rgba,
     pub accent: Rgba,
+    pub accent_hover: Rgba,
+    /// Text drawn on an accent fill.
+    pub on_accent: Rgba,
     pub selection: Rgba,
     pub track: Rgba,
     pub close_hover: Rgba,
@@ -92,6 +99,8 @@ impl Theme {
             text_muted: rgb(0xadb1b7),
             text_placeholder: rgb(0x878d96),
             accent: rgb(0x74ade8),
+            accent_hover: rgb(0x8fbeef),
+            on_accent: rgb(0x0f1a26),
             selection: rgba(0x74ade83d),
             track: rgb(0x25292e),
             close_hover: rgb(0xc42b1c),
@@ -134,6 +143,8 @@ impl Theme {
             text_muted: rgb(0x58585a),
             text_placeholder: rgb(0x7e8086),
             accent: rgb(0x5c78e2),
+            accent_hover: rgb(0x4a66d4),
+            on_accent: rgb(0xffffff),
             selection: rgba(0x5c78e23d),
             track: rgb(0xe7e8e5),
             close_hover: rgb(0xc42b1c),

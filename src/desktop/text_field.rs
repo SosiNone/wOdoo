@@ -299,8 +299,9 @@ impl EntityInputHandler for TextField {
     }
 }
 
-impl Render for UrlField {
+impl Render for TextField {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = *cx.global::<Theme>();
         let field = cx.entity();
         let focus = self.focus.clone();
         let focused = focus.is_focused(window);
@@ -308,26 +309,30 @@ impl Render for UrlField {
         let cursor = self.cursor;
         let empty = self.value.is_empty();
         let display: gpui::SharedString = if empty {
-            "https://odoo.example.com".into()
+            self.spec.placeholder.into()
         } else {
             self.value.clone().into()
         };
         div()
-            .id("odoo-url")
-            .key_context("OdooUrl")
+            .id(self.spec.id)
+            .key_context(self.spec.context)
             .track_focus(&self.focus)
             .tab_stop(true)
             .role(gpui::Role::TextInput)
-            .aria_label("Odoo server URL")
+            .aria_label(self.spec.label)
             .aria_value(self.value.clone())
             .cursor(CursorStyle::IBeam)
             .w_full()
-            .px_3()
-            .py_2()
-            .rounded_md()
+            .px_2()
+            .py(px(5.))
+            .rounded(px(4.))
             .border_1()
-            .border_color(rgb(if focused { 0x77e1be } else { 0x3a505a }))
-            .bg(rgb(0x101e25))
+            .border_color(if focused {
+                theme.border_focused
+            } else {
+                theme.border
+            })
+            .bg(theme.canvas)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::click))
             .on_key_down(cx.listener(Self::key))
             .child(
@@ -336,14 +341,19 @@ impl Render for UrlField {
                         let run = TextRun {
                             len: display.len(),
                             font: window.text_style().font(),
-                            color: rgb(if empty { 0xa0b4bc } else { 0xe7f2f4 }).into(),
+                            color: if empty {
+                                theme.text_placeholder
+                            } else {
+                                theme.text
+                            }
+                            .into(),
                             background_color: None,
                             underline: None,
                             strikethrough: None,
                         };
                         let line = window
                             .text_system()
-                            .shape_line(display, px(15.), &[run], None);
+                            .shape_line(display, px(14.), &[run], None);
                         let shift = if focused {
                             (line.x_for_index(cursor) - bounds.size.width + px(4.)).max(px(0.))
                         } else {
@@ -367,7 +377,7 @@ impl Render for UrlField {
                                         point(origin.x + x, origin.y),
                                         size(end - x, bounds.size.height),
                                     ),
-                                    rgb(0x285f55),
+                                    theme.selection,
                                 ));
                             }
                             let _ = line.paint(
@@ -385,7 +395,7 @@ impl Render for UrlField {
                                         point(x, origin.y + px(2.)),
                                         size(px(1.), bounds.size.height - px(4.)),
                                     ),
-                                    rgb(0x77e1be),
+                                    theme.accent,
                                 ));
                             }
                         });
@@ -393,7 +403,7 @@ impl Render for UrlField {
                     },
                 )
                 .w_full()
-                .h(px(23.))
+                .h(px(20.))
                 .overflow_hidden(),
             )
     }
