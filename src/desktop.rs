@@ -282,6 +282,7 @@ enum Command {
 }
 
 struct Desktop {
+    icons: AppIcons,
     demo_mode: bool,
     demo: Demo,
     demo_notice: Option<Notice>,
@@ -355,6 +356,7 @@ impl Desktop {
             Err(state) => (None, state),
         };
         let mut view = Self {
+            icons: AppIcons::new(&cx.svg_renderer(), window.scale_factor()),
             demo_mode,
             demo: Demo {
                 worked_before_shift: 4.4,
@@ -1246,7 +1248,7 @@ impl Desktop {
                     .items_center()
                     .gap_2()
                     .window_control_area(WindowControlArea::Drag)
-                    .child(logo(theme))
+                    .child(self.icons.title())
                     .child(
                         div()
                             .text_size(px(13.))
@@ -1445,7 +1447,7 @@ impl Desktop {
                 column()
                     .items_center()
                     .gap_2()
-                    .child(brand_mark(theme))
+                    .child(self.icons.large())
                     .child(
                         div()
                             .text_size(px(23.))
@@ -1745,7 +1747,7 @@ impl Desktop {
                     .gap_3()
                     .justify_center()
                     .py_2()
-                    .child(brand_mark(theme))
+                    .child(self.icons.large())
                     .child(
                         column()
                             .child(
@@ -1942,6 +1944,9 @@ fn message(tone: Tone, text: &'static str) -> impl IntoElement {
 
 impl Render for Desktop {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.icons.scale != window.scale_factor() {
+            self.icons = AppIcons::new(&cx.svg_renderer(), window.scale_factor());
+        }
         if std::mem::take(&mut self.reveal_display_settings) && self.settings_open {
             self.display_settings_anchor.scroll_to(window, cx);
             window.on_next_frame(|window, _| window.refresh());

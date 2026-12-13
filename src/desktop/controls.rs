@@ -4,9 +4,10 @@ use super::{
     theme::{ICON_FONT, Theme, Tone, UI_FONT, icon},
 };
 use gpui::{
-    Context, Div, FontWeight, Hsla, Render, Role, SharedString, Stateful, Window,
-    WindowControlArea, div, prelude::*, px, rgb,
+    Context, DevicePixels, Div, FontWeight, Hsla, Img, Render, RenderImage, Role, SharedString,
+    Stateful, SvgRenderer, SvgSize, Window, WindowControlArea, div, img, prelude::*, px, rgb, size,
 };
+use std::sync::Arc;
 
 struct Tooltip(SharedString);
 
@@ -316,34 +317,45 @@ fn caption(
         .child(glyph)
 }
 
-/// The app icon (`assets/icon/wodoo.svg`) in the theme's colours: the w inside a ring.
-pub(super) fn logo(theme: &Theme) -> Div {
-    div()
-        .flex_none()
-        .size(px(18.))
-        .rounded_full()
-        .border_2()
-        .border_color(theme.accent)
-        .bg(theme.card)
-        .flex()
-        .items_center()
-        .justify_center()
-        // Lifts the x-height glyph onto the ring's centre.
-        .pb(px(2.))
-        .text_color(theme.text)
-        .text_size(px(10.))
-        .line_height(px(14.))
-        .font_weight(FontWeight::SEMIBOLD)
-        .child("w")
+/// Rasterize the same artwork as the Windows icon at the monitor's pixel density.
+/// Keep both sizes across dashboard ticks and only rebuild when the scale changes.
+pub(super) struct AppIcons {
+    pub scale: f32,
+    title: Arc<RenderImage>,
+    large: Arc<RenderImage>,
 }
 
-pub(super) fn brand_mark(theme: &Theme) -> Div {
-    logo(theme)
-        .size(px(46.))
-        .border_4()
-        .text_size(px(25.))
-        .line_height(px(34.))
-        .pb(px(5.))
+impl AppIcons {
+    const TITLE: f32 = 20.;
+    const LARGE: f32 = 52.;
+
+    pub fn new(renderer: &SvgRenderer, scale: f32) -> Self {
+        let render = |side: f32| {
+            let pixels = DevicePixels((side * scale).round() as i32);
+            let svg: &[u8] = if pixels.0 <= 24 {
+                include_bytes!("../../assets/icon/wodoo-small.svg")
+            } else {
+                include_bytes!("../../assets/icon/wodoo.svg")
+            };
+            let source = renderer.parse_svg(svg).expect("valid bundled wOdoo icon");
+            renderer
+                .render_parsed(&source, SvgSize::ExactSize(size(pixels, pixels)))
+                .expect("wOdoo icon renders at the display scale")
+        };
+        Self {
+            scale,
+            title: render(Self::TITLE),
+            large: render(Self::LARGE),
+        }
+    }
+
+    pub fn title(&self) -> Img {
+        img(self.title.clone()).flex_none().size(px(Self::TITLE))
+    }
+
+    pub fn large(&self) -> Img {
+        img(self.large.clone()).flex_none().size(px(Self::LARGE))
+    }
 }
 
 pub(super) fn chip(text: &'static str, tone: Tone) -> Div {
@@ -373,4 +385,30 @@ pub(super) fn muted(theme: &Theme, text: impl Into<SharedString>) -> Div {
         .text_size(px(13.))
         .text_color(theme.text_muted)
         .child(text.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn icons_render_at_native_resolution_with_transparent_corners() {
+        let renderer = SvgRenderer::new(Arc::new(()));
+        for scale in [1., 1.25, 1.5, 2.] {
+            let icons = AppIcons::new(&renderer, scale);
+            for (image, side) in [
+                (icons.title, AppIcons::TITLE),
+                (icons.large, AppIcons::LARGE),
+            ] {
+                let pixels = DevicePixels((side * scale).round() as i32);
+                assert_eq!(image.size(0), size(pixels, pixels));
+                let (rgba, _) = image.as_bytes(0).unwrap().as_chunks::<4>();
+                let side = pixels.0 as usize;
+                for corner in [0, side - 1, side * (side - 1), side * side - 1] {
+                    assert_eq!(rgba[corner][3], 0);
+                }
+                assert_eq!(rgba[(side / 2) * side + side / 2][3], 255);
+            }
+        }
+    }
 }

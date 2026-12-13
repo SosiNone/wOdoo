@@ -95,7 +95,9 @@ To try an update locally, install one version with its `wOdoo-Setup.exe`, then p
 
 ## App icon
 
-The icon shows an IBM Plex Sans **w** inside a thick ring, in the dark theme's colours. The ring nods to the "o" in Odoo's logo but does not copy it, because Odoo's name and logo are trademarks of Odoo S.A. The icon's sources are in `assets/icon`: `wodoo.svg` for 32 px and larger, and `wodoo-small.svg`, aligned to a 16 px grid, for 16 to 24 px. `build.rs` embeds `wodoo.ico` as icon resource 1. Explorer shows it for the executable, and GPUI uses it for the window and the taskbar. The title bar draws the same mark in the current theme. After changing an SVG, rebuild the `.ico` with headless Edge:
+The last stroke of the **w** doubles as a checkmark and points through the open ring at two o’clock. The ring echoes the daily progress dial. The navy background keeps the mark legible in both light and dark themes.
+
+The window and the Windows icon share two SVG files in `assets/icon`. The small version (`wodoo-small.svg`) has stronger strokes and a wider opening for sizes up to 24 pixels. Larger sizes use `wodoo.svg`. GPUI renders them at the monitor’s pixel density. `build.rs` embeds `wodoo.ico` for Explorer and the taskbar, and the installer uses the same file. After changing either SVG, rebuild the icon with headless Edge.
 
 ```powershell
 powershell -File assets/icon/render.ps1

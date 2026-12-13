@@ -4,7 +4,7 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $here = $PSScriptRoot
-# wodoo-small.svg is drawn on a 16 px grid for the sizes where a hairline would blur.
+# wodoo-small.svg has heavier strokes and a wider opening for small sizes.
 $sizes = @(
     @{ Size = 16; Svg = 'wodoo-small.svg' }
     @{ Size = 20; Svg = 'wodoo-small.svg' }
