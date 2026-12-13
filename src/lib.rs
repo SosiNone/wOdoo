@@ -1,6 +1,8 @@
 mod api;
 #[cfg(windows)]
 mod browser;
+#[cfg(all(windows, feature = "desktop"))]
+pub mod display;
 mod settings;
 
 use chrono::{DateTime, Utc};
@@ -41,7 +43,7 @@ pub struct Attendance {
 }
 
 impl Attendance {
-    fn same_shift(&self, other: &Self) -> bool {
+    pub fn same_shift(&self, other: &Self) -> bool {
         self.employee_id == other.employee_id
             && self.state == other.state
             && self.last_check_in == other.last_check_in

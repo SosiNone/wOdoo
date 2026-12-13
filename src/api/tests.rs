@@ -120,7 +120,7 @@ impl FakeOdoo {
         }
     }
 
-    fn session(&self, punches: bool) -> Session {
+    fn session(&self) -> Session {
         let mut cookies: Vec<_> = [
             ("session_id", "fictional-session", "127.0.0.1"),
             ("cids", "2-1", "127.0.0.1"),
@@ -145,8 +145,7 @@ impl FakeOdoo {
             secure: false,
             expires: -1.,
         });
-        let (session, identity) =
-            Session::from_cookies(self.url.clone(), cookies, punches).unwrap();
+        let (session, identity) = Session::from_cookies(self.url.clone(), cookies).unwrap();
         let request = self.expect("/web/session/get_session_info");
         assert_eq!(identity.company, "Demo Company");
         assert!(request.cookies.contains("session_id=fictional-session"));
@@ -189,29 +188,10 @@ fn data(checked_in: bool) -> Value {
 }
 
 #[test]
-fn work_session_never_sends_a_punch() {
-    let server = FakeOdoo::new([Response::result(data(false))]);
-    let session = server.session(false);
-    let reading = session.refresh().unwrap();
-    server.expect(ATTENDANCE);
-    assert!(
-        session
-            .punch(reading, true)
-            .is_err_and(|error| error.message.contains("read-only"))
-    );
-    server.no_requests();
-    assert!(
-        !crate::ConnectionTarget::work("https://example.invalid/odoo")
-            .unwrap()
-            .allows_punches()
-    );
-}
-
-#[test]
 fn check_in_and_check_out_each_send_one_toggle() {
     let server =
         FakeOdoo::new([false, false, true, true, false].map(|state| Response::result(data(state))));
-    let session = server.session(true);
+    let session = server.session();
     let before = session.refresh().unwrap();
     server.expect(ATTENDANCE);
     let Punch::Recorded(clock_in) = session.punch(before, false).unwrap() else {
@@ -243,7 +223,7 @@ fn changed_status_or_employee_cancels_confirmation() {
     different_shift["last_check_in"] = json!("2026-06-05 08:00:00");
     for changed in [data(true), different_employee, different_shift] {
         let server = FakeOdoo::new([Response::result(data(false)), Response::result(changed)]);
-        let session = server.session(true);
+        let session = server.session();
         let expected = session.refresh().unwrap();
         assert!(matches!(
             session.punch(expected, false).unwrap(),
@@ -266,7 +246,7 @@ fn gps_confirmation_and_odoo_web_attendance_setting_are_respected() {
         Response::result(tracking),
         Response::result(disabled),
     ]);
-    let session = server.session(true);
+    let session = server.session();
     let expected = session.refresh().unwrap();
     assert!(matches!(
         session.punch(expected, false).unwrap(),
@@ -283,6 +263,33 @@ fn gps_confirmation_and_odoo_web_attendance_setting_are_respected() {
 }
 
 #[test]
+fn a_board_punch_with_tracking_only_toggles_after_desktop_consent() {
+    let mut tracking = data(false);
+    tracking["device_tracking_enabled"] = json!(true);
+    let server = FakeOdoo::new([
+        Response::result(tracking.clone()),
+        Response::result(tracking.clone()),
+        Response::result(tracking),
+        Response::result(data(true)),
+    ]);
+    let session = server.session();
+    let expected = session.refresh().unwrap();
+    server.expect(ATTENDANCE);
+    let Punch::ConfirmWithoutGps(current) = session.punch(expected, false).unwrap() else {
+        panic!("A board confirmation must not grant GPS consent");
+    };
+    server.expect(ATTENDANCE);
+    server.no_requests();
+    assert!(matches!(
+        session.punch(current, true).unwrap(),
+        Punch::Recorded(_)
+    ));
+    server.expect(ATTENDANCE);
+    server.expect(PUNCH);
+    server.no_requests();
+}
+
+#[test]
 fn lost_punch_response_requires_a_successful_refresh() {
     let server = FakeOdoo::new([
         Response::result(data(false)),
@@ -291,7 +298,7 @@ fn lost_punch_response_requires_a_successful_refresh() {
         Response::Lost,
         Response::result(data(true)),
     ]);
-    let session = server.session(true);
+    let session = server.session();
     let before = session.refresh().unwrap();
     assert!(session.punch(before, false).is_err());
     assert!(
@@ -320,7 +327,7 @@ fn simultaneous_punch_attempts_are_serialized_across_session_clones() {
         Response::result(data(false)),
         Response::Wait(held, json!({"result": data(true)})),
     ]);
-    let session = server.session(true);
+    let session = server.session();
     let before = session.refresh().unwrap();
     server.expect(ATTENDANCE);
     let other = session.clone();
@@ -340,7 +347,7 @@ fn expired_session_and_invalid_attendance_have_distinct_errors() {
         Response::Json(json!({"error": {"code": 100}})),
         Response::result(json!({})),
     ]);
-    let session = server.session(false);
+    let session = server.session();
     assert!(session.refresh().is_err_and(|error| error.expired));
     assert!(
         session
@@ -362,7 +369,7 @@ fn remaining_balance_uses_employee_midnight_and_signed_compensable_totals() {
             Response::result(json!([{"id": 7, "tz": "Europe/Zurich"}])),
             Response::result(json!([{"manual_duration": unfinished}])),
         ]);
-        let session = server.session(false);
+        let session = server.session();
         let now = time.parse().unwrap();
         assert_eq!(session.balance_at(7, now).unwrap(), expected);
         let summary = server.expect(DATASET).body;
@@ -396,7 +403,7 @@ fn missing_or_unreadable_balance_is_not_zero() {
         Response::result(json!([{"id": 7, "tz": "Europe/Zurich"}])),
         Response::result(json!([{"manual_duration": false}])),
     ]);
-    let session = server.session(false);
+    let session = server.session();
     assert!(session.remaining_balance(7).is_err());
     for _ in 0..3 {
         server.expect(DATASET);

@@ -1,6 +1,6 @@
 # wOdoo
 
-wOdoo is a Windows 11 x64 attendance client for Odoo 19, built in Rust with GPUI. It shows whether you are checked in, your local check-in time, hours worked today, and the remaining extra-hours balance. Attendance controls are available in Demo mode and in explicitly configured staging builds.
+wOdoo is a Windows 11 x64 attendance client for Odoo 19, built in Rust with GPUI. It shows whether you are checked in, your local check-in time, hours worked today, and the remaining extra-hours balance. Check in and out from the app or the optional Doodoo USB display.
 
 ## Run locally
 
@@ -16,19 +16,32 @@ A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+T
 
 Today's worked time is shown against a daily target, 8:30 by default. Change it in **Settings** (the gear in the title bar). The window follows the Windows light or dark app setting.
 
-The status bar shows PC activity in every mode, including while signed out. wOdoo checks the current Windows session once a second while the window is visible and shows **PC idle** after 10 seconds without input. A long read or call can show as idle. Activity readings stay in memory on this PC. Detection is on by default. Toggle it in **Settings** or press **Alt+A**. The preference is saved on this PC.
+The status bar shows PC activity in every mode, including while signed out. wOdoo checks the current Windows session once a second while the window is visible or the display is enabled. It shows **PC idle** after 10 seconds without input. A long read or call can show as idle. Activity readings stay in memory on this PC. Detection is on by default. Toggle it in **Settings** or press **Alt+A**. The preference is saved on this PC.
 
-If Odoo allows web attendance and confirms you are checked out, recent PC input shows a check-in reminder. In Work it directs you to check in through Odoo. In Staging you can use the existing **Check in** button. The reminder clears after 30 idle seconds or 30 seconds without a valid reading. Activity detection leaves attendance and worked time under the existing Odoo controls.
+If Odoo allows web attendance and confirms you are checked out, recent PC input shows a check-in reminder. The reminder clears after 30 idle seconds or 30 seconds without a valid reading. Use **Check in** when you are ready to start.
 
-## Read-only work pilot
+## Connect to Work
 
 1. Choose **Connect to work**, enter the root HTTPS URL of your Odoo server, and choose **Sign in with Edge**.
 2. Complete your regular sign-in in the dedicated Edge window. Check the displayed employee and company.
-3. Compare attendance status, worked time, and the extra-hours balance with wterm for the same account. Use **Refresh** to compare readings taken around the same time.
+3. Use **Check in**, **Check out**, or **Ctrl+B** when Odoo allows web attendance. Confirm the action in wOdoo.
 
-The work connection is read-only. The balance shows signed remaining compensable overtime through yesterday, after Odoo's time-off deductions and reservations, using the employee's Odoo timezone. Some Odoo installations lack the Time Off integration or the required read permissions. In that case, the balance displays **Unavailable** or retains the last reading marked **Stale**.
+The balance shows signed remaining compensable overtime through yesterday, after Odoo's time-off deductions and reservations, using the employee's Odoo timezone. Some Odoo installations lack the Time Off integration or the required read permissions. In that case, the balance displays **Unavailable** or retains the last reading marked **Stale**.
 
 wOdoo stores the server URL and its settings (`preferences.json`) under `%LOCALAPPDATA%\wOdoo` with an `%APPDATA%` fallback. Its dedicated Edge profile stays in that directory and can remember sign-in according to your organization's browser policy. The HTTP client keeps the Odoo session in process memory. **Disconnect**, in Settings, clears the app session.
+
+## Doodoo USB display
+
+1. Plug in the Doodoo rev 1.0.0 board with a USB data cable. The board uses the same v3 firmware as wterm. Use the [wterm board and firmware guide](https://github.com/SosiNone/wterm/blob/823498d35e72/docs/odoo-display.md) for setup and flashing.
+2. Press **Ctrl+D** to connect the remembered board or the only Espressif device detected. Use **Settings → Odoo display** to choose or switch boards, see connection errors, or forget a board. wOdoo reconnects to the enabled board across restarts and COM port changes.
+3. In Demo, Work, or Staging, hold the board's button for about 800 ms to ask to check in or out. Release it, then press again within two seconds to confirm. A short tap outside a prompt makes the cat react. Demo uses fictional attendance.
+4. If the board asks for GPS consent, open wOdoo and choose **Continue without GPS** or **Cancel**. The current firmware's OLED may say **Open Odoo in wterm**. Use the app connected to the board.
+
+The cat follows one-second PC activity samples, even when wOdoo is minimized or signed out. If activity detection is off, the cat follows attendance status. The optional beacon turns on after five seconds of continuous PC use while checked out and clears at the first quiet sample. The onboard LED shows attendance and connection status. Locking Windows cancels the board prompt, clears the beacon, and turns the LED teal.
+
+The board reports its firmware version over USB. **Settings → Odoo display** shows **old firmware** if the board reports a version below 1 or stays silent for 12 seconds after the first frame. Follow the flash command shown there to update the board from your wterm checkout.
+
+One app can use the COM port at a time. Press **Ctrl+D** or choose **Disconnect**, then wait for the port to be released before using wterm, a serial monitor, or the flasher. wOdoo stores the display's enabled state and USB identity in `odoo-display.json` beside its app preferences.
 
 ## Test attendance changes
 
@@ -38,7 +51,7 @@ Use Demo for development, or use an approved Odoo 19 staging database for end-to
 cargo run --locked --features staging-punches -- --staging https://staging.example.com
 ```
 
-Confirm that each check-in and check-out produces a single intended change in Odoo. A write uses Odoo's toggle endpoint. If Odoo's response is lost, refresh and verify the actual status before taking another action. Keep the pilot read-only until staging validation and rollout approval are complete.
+Confirm that each check-in and check-out produces a single intended change in Odoo. A write uses Odoo's toggle endpoint. If Odoo's response is lost, refresh and verify the actual status before taking another action.
 
 ## Verification
 
@@ -49,7 +62,7 @@ cargo test --locked --all-features
 cargo test --locked --lib windows_odoo_browser_handoff_and_remembered_session -- --ignored
 ```
 
-Automated tests use fictional records and a local HTTP fixture. The ignored test launches headless Edge with a temporary profile to check session handoff, remembered sign-in, and cleanup on cancellation. The default Windows pilot executable can be built with `cargo build --locked --release`.
+Automated tests use fictional records, a simulated serial link, and a local HTTP fixture. For a physical smoke test, connect the board in Demo and check both button directions, prompt timeout, short taps, the beacon, Windows lock, and reconnect after unplugging. The ignored test launches headless Edge with a temporary profile to check session handoff, remembered sign-in, and cleanup on cancellation. Build the Windows executable with `cargo build --locked --release`.
 
 ## App icon
 
@@ -61,6 +74,6 @@ powershell -File assets/icon/render.ps1
 
 ## Source provenance
 
-The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The GPUI desktop and pilot controls live in this project.
+The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The Doodoo USB protocol and host behavior come from wterm commit `823498d35e72`.
 
 The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are under the SIL Open Font License, with license texts beside them. Review the ported code's licensing and choose the project license before public release. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.

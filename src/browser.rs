@@ -32,12 +32,12 @@ pub fn login(target: &ConnectionTarget, cancel: &AtomicBool) -> Result<(Session,
         return Err(Failure::new("Odoo sign-in cancelled."));
     }
     let base = local_data().ok_or(Failure::new("Could not locate Windows application data."))?;
-    let profile = base.join(if target.allow_punches {
+    let profile = base.join(if target.staging {
         "staging-edge-profile"
     } else {
         "edge-profile"
     });
-    login_with_profile(&target.url, &profile, cancel, false, target.allow_punches)
+    login_with_profile(&target.url, &profile, cancel, false)
 }
 fn edge_path() -> Result<PathBuf> {
     for variable in ["ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"] {
@@ -157,7 +157,6 @@ fn login_with_profile(
     profile: &Path,
     cancel: &AtomicBool,
     headless: bool,
-    allow_punches: bool,
 ) -> Result<(Session, Identity)> {
     let edge = edge_path()?;
     fs::create_dir_all(profile)
@@ -289,7 +288,7 @@ fn login_with_profile(
                         result.get("cookies").cloned().unwrap_or(Value::Null),
                     )
                     .map_err(|_| Failure::new("Edge returned unsupported Odoo cookie data."))?;
-                    match Session::from_cookies(server.clone(), cookies, allow_punches) {
+                    match Session::from_cookies(server.clone(), cookies) {
                         Ok(session) => return Ok(session),
                         Err(error) if error.expired => {}
                         Err(error) => return Err(error),
@@ -465,7 +464,7 @@ mod tests {
         let profile = fixture.path();
         let cancel = AtomicBool::new(false);
         let check = || {
-            let result = login_with_profile(&server, profile, &cancel, true, false);
+            let result = login_with_profile(&server, profile, &cancel, true);
             assert!(
                 result.is_ok(),
                 "{}",
@@ -501,7 +500,7 @@ mod tests {
             }
             trigger.store(true, Ordering::Relaxed);
         });
-        let result = login_with_profile(&server, &cancel_profile, &cancelled, true, false);
+        let result = login_with_profile(&server, &cancel_profile, &cancelled, true);
         assert!(result.is_err_and(|error| error.message.contains("cancelled")));
         canceller.join().unwrap();
         let port: u16 = fs::read_to_string(cancel_profile.join("DevToolsActivePort"))

@@ -10,14 +10,14 @@ use std::{
 #[derive(Clone)]
 pub struct ConnectionTarget {
     pub(crate) url: Url,
-    pub(crate) allow_punches: bool,
+    pub(crate) staging: bool,
 }
 
 impl ConnectionTarget {
     pub fn work(input: &str) -> Result<Self> {
         Ok(Self {
             url: server_url(input)?,
-            allow_punches: false,
+            staging: false,
         })
     }
 
@@ -25,16 +25,12 @@ impl ConnectionTarget {
     pub fn staging(input: &str) -> Result<Self> {
         Ok(Self {
             url: server_url(input)?,
-            allow_punches: true,
+            staging: true,
         })
     }
 
     pub fn url(&self) -> &str {
         self.url.as_str()
-    }
-
-    pub fn allows_punches(&self) -> bool {
-        self.allow_punches
     }
 }
 
@@ -57,7 +53,7 @@ impl SavedServer {
     }
 
     pub fn save(target: &ConnectionTarget) -> Result<()> {
-        if target.allow_punches {
+        if target.staging {
             return Err(Failure::new("Only a work connection can be saved."));
         }
         let dir = local_data().ok_or(Failure::new("Windows application data is unavailable."))?;
@@ -66,7 +62,7 @@ impl SavedServer {
     }
 }
 
-fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn write_atomic(dir: &Path, name: &str, bytes: &[u8]) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     let mut file = tempfile::NamedTempFile::new_in(dir)?;
     file.write_all(bytes)?;

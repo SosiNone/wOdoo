@@ -22,7 +22,9 @@ use std::{
 };
 use wodoo::{
     Attendance, AttendanceState, ConnectionTarget, Failure, Identity, Preferences, Punch,
-    SavedServer, Session, parse_daily_target,
+    SavedServer, Session,
+    display::{Board, Display, Feedback, Offer, Reading as DisplayReading},
+    parse_daily_target,
 };
 
 actions!(
@@ -36,6 +38,7 @@ actions!(
         FocusPrevious,
         ToggleSettings,
         TogglePcActivity,
+        ToggleDisplay,
         SaveTarget
     ]
 );
@@ -45,6 +48,8 @@ const STALE_AFTER: Duration = Duration::from_secs(65);
 const TITLE_BAR_HEIGHT: f32 = 34.;
 const STATUS_BAR_HEIGHT: f32 = 26.;
 const PC_ACTIVITY_SAVE_FAILED: &str = "Could not save PC activity on this PC.";
+const DISPLAY_POLL_INTERVAL: Duration = Duration::from_millis(50);
+const DISPLAY_RESULT_TIME: Duration = Duration::from_secs(5);
 
 pub fn run() {
     let staging = match staging_argument() {
@@ -236,9 +241,10 @@ impl Demo {
 struct Confirmation {
     attendance: Attendance,
     without_gps: bool,
+    board_session: Option<u64>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 enum Command {
     Mode(bool),
     SignIn,
@@ -249,6 +255,10 @@ enum Command {
     Cancel,
     Settings(bool),
     TogglePcActivity,
+    ToggleDisplay,
+    ConnectDisplay(Board),
+    DisconnectDisplay,
+    ForgetDisplay,
     SaveTarget,
 }
 
@@ -262,10 +272,13 @@ struct Desktop {
     target: Entity<TextField>,
     preferences: Preferences,
     activity: PcActivity,
+    display: Display,
+    display_result: Option<(Feedback, Instant)>,
     target_error: Option<&'static str>,
     settings_open: bool,
     confirmation: Option<Confirmation>,
     confirm_focus: FocusHandle,
+    display_focus: FocusHandle,
     switch_focus: FocusHandle,
     _appearance: Subscription,
 }
@@ -339,10 +352,13 @@ impl Desktop {
             }),
             preferences,
             activity: PcActivity::default(),
+            display: Display::load(),
+            display_result: None,
             target_error: None,
             settings_open: false,
             confirmation: None,
             confirm_focus: cx.focus_handle(),
+            display_focus: cx.focus_handle(),
             switch_focus: cx.focus_handle(),
             _appearance: appearance,
         };
@@ -357,6 +373,7 @@ impl Desktop {
             KeyBinding::new("ctrl-b", AttendanceAction, Some("Attendance")),
             KeyBinding::new("ctrl-,", ToggleSettings, Some("Attendance")),
             KeyBinding::new("alt-a", TogglePcActivity, Some("Attendance")),
+            KeyBinding::new("ctrl-d", ToggleDisplay, Some("Attendance")),
             KeyBinding::new("escape", Cancel, Some("Attendance")),
             KeyBinding::new("enter", Connect, Some("OdooUrl")),
             KeyBinding::new("enter", SaveTarget, Some("DailyTarget")),
@@ -364,13 +381,23 @@ impl Desktop {
         view.switch_focus.focus(window, cx);
         let timer = cx.background_executor().clone();
         cx.spawn_in(window, async move |this, cx| {
+            let mut last_tick = Instant::now();
             loop {
-                timer.timer(Duration::from_secs(1)).await;
+                timer.timer(DISPLAY_POLL_INTERVAL).await;
                 let updated = cx.update(|window, cx| {
-                    if let Some(this) = this.upgrade()
-                        && window.is_visible()
-                    {
-                        this.update(cx, |view, cx| view.tick(cx));
+                    if let Some(this) = this.upgrade() {
+                        this.update(cx, |view, cx| {
+                            let now = Instant::now();
+                            if now.duration_since(last_tick) >= Duration::from_secs(1)
+                                && (window.is_visible() || view.display.enabled())
+                            {
+                                last_tick = now;
+                                view.tick(cx);
+                            }
+                            if view.display.needs_poll(view.settings_open) {
+                                view.poll_display(now, window, cx);
+                            }
+                        });
                     }
                 });
                 if updated.is_err() || this.upgrade().is_none() {
@@ -482,12 +509,6 @@ impl Desktop {
             && self.activity.reminder_current(Instant::now())
     }
 
-    fn live_punches_enabled(&self) -> bool {
-        self.staging
-            .as_ref()
-            .is_some_and(ConnectionTarget::allows_punches)
-    }
-
     fn fail_live(&mut self, error: Failure) {
         if error.expired {
             self.confirmation = None;
@@ -499,6 +520,7 @@ impl Desktop {
         self.sample_pc_activity();
         let connected = !self.demo_mode && self.live.session.is_some();
         if connected
+            && !self.display.prompting()
             && self
                 .live
                 .last_refresh
@@ -507,6 +529,93 @@ impl Desktop {
             self.refresh(cx);
         }
         if self.preferences.pc_activity || self.demo_mode || connected {
+            cx.notify();
+        }
+    }
+
+    fn poll_display(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
+        let (attendance, fresh) = if self.demo_mode {
+            (Some(self.demo.attendance(Utc::now())), true)
+        } else {
+            self.live
+                .attendance
+                .as_ref()
+                .map_or((None, false), |reading| {
+                    (
+                        Some(reading.value),
+                        reading.fresh() && !self.live.reading_attendance && !self.live.recording,
+                    )
+                })
+        };
+        let feedback = if self.live.recording {
+            Some(Feedback::Saving)
+        } else if self
+            .confirmation
+            .is_some_and(|confirmation| confirmation.without_gps)
+        {
+            Some(Feedback::Gps)
+        } else if self.confirmation.is_some() {
+            None
+        } else {
+            self.display_result
+                .filter(|(_, at)| now.duration_since(*at) < DISPLAY_RESULT_TIME)
+                .map(|(feedback, _)| feedback)
+        };
+        let offer = if self.confirmation.is_none() {
+            self.punch_candidate().map(|attendance| Offer {
+                attendance,
+                revision: self.live.revision,
+                demo: self.demo_mode,
+            })
+        } else {
+            None
+        };
+        // Only the settings screen renders the USB inventory and connection status.
+        let before = self.settings_open.then(|| display_status(&self.display));
+        let update = self.display.poll(
+            DisplayReading {
+                demo: self.demo_mode,
+                attendance,
+                fresh,
+                pc_in_use: self
+                    .activity
+                    .input_in_last_second(self.preferences.pc_activity),
+                feedback,
+            },
+            offer,
+            self.settings_open,
+            now,
+        );
+        if self.confirmation.is_some_and(|confirmation| {
+            confirmation
+                .board_session
+                .is_some_and(|session| !self.display.session_current(session))
+        }) {
+            self.confirmation = None;
+            self.switch_focus.focus(window, cx);
+            cx.notify();
+        }
+        if update.open_settings && self.confirmation.is_none() {
+            self.settings_open = true;
+            self.target_error = None;
+            let text = target_field_text(self.preferences.daily_target_minutes);
+            self.target.update(cx, |field, _| field.set_value(text));
+            self.display_focus.focus(window, cx);
+            cx.notify();
+        }
+        if let Some((offer, session)) = update.confirmed {
+            self.record(
+                Confirmation {
+                    attendance: offer.attendance,
+                    without_gps: false,
+                    board_session: Some(session),
+                },
+                window,
+                cx,
+            );
+            cx.notify();
+        }
+        if before.is_some_and(|before| before != display_status(&self.display)) {
             cx.notify();
         }
     }
@@ -572,6 +681,7 @@ impl Desktop {
         let Some(session) = self.live.session.clone() else {
             return;
         };
+        self.display.cancel_prompt();
         self.live.last_refresh = Some(Instant::now());
         self.live.reading_attendance = true;
         self.read_balance(false, cx);
@@ -656,7 +766,7 @@ impl Desktop {
         if self.demo_mode {
             return Some(self.demo.attendance(Utc::now()));
         }
-        if !self.live_punches_enabled() || self.live.recording || self.live.reading_attendance {
+        if self.live.session.is_none() || self.live.recording || self.live.reading_attendance {
             return None;
         }
         self.live
@@ -672,28 +782,52 @@ impl Desktop {
             && !self.settings_open
         {
             self.live.check_in_reminder = false;
+            self.display.cancel_prompt();
             self.confirmation = Some(Confirmation {
                 attendance,
                 without_gps: attendance.device_tracking_enabled,
+                board_session: None,
             });
             self.confirm_focus.focus(window, cx);
         }
     }
 
-    fn confirm(&mut self, cx: &mut Context<Self>) {
+    fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(confirmed) = self.confirmation.take() else {
             return;
         };
+        self.record(confirmed, window, cx);
+    }
+
+    fn record(&mut self, confirmed: Confirmation, window: &mut Window, cx: &mut Context<Self>) {
+        if confirmed
+            .board_session
+            .is_some_and(|session| !self.display.can_confirm(session))
+        {
+            return;
+        }
+        if self
+            .punch_candidate()
+            .is_none_or(|current| !current.same_shift(&confirmed.attendance))
+        {
+            self.set_notice(Some(Notice::warning(
+                "Refresh to verify attendance before trying again.",
+            )));
+            return;
+        }
+        self.live.check_in_reminder = false;
+        self.display_result = None;
         if self.demo_mode {
             self.demo.record(confirmed.attendance.state, Utc::now());
+            self.display_result = Some((
+                Feedback::Done(self.demo.attendance(Utc::now()).state),
+                Instant::now(),
+            ));
             self.demo_notice = Some(Notice::info(if self.demo.since.is_some() {
                 "Demo check-in recorded."
             } else {
                 "Demo check-out recorded."
             }));
-            return;
-        }
-        if !self.live_punches_enabled() || self.live.recording {
             return;
         }
         let Some(session) = self.live.session.clone() else {
@@ -705,47 +839,65 @@ impl Desktop {
         let task = cx
             .background_executor()
             .spawn(async move { session.punch(confirmed.attendance, confirmed.without_gps) });
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             let result = task.await;
-            let _ = this.update(cx, |view, cx| {
-                if view.live.revision != revision {
-                    return;
-                }
-                view.live.recording = false;
-                match result {
-                    Ok(Punch::Recorded(attendance)) => {
-                        view.live.set_attendance(attendance);
-                        view.live.notice = Some(Notice::info(
-                            if attendance.state == AttendanceState::CheckedIn {
-                                "Check-in recorded in Odoo."
-                            } else {
-                                "Check-out recorded in Odoo."
-                            },
-                        ));
-                        view.live.last_refresh = Some(Instant::now());
-                        view.read_balance(true, cx);
+            let _ = cx.update(|window, cx| {
+                let Some(this) = this.upgrade() else { return };
+                this.update(cx, |view, cx| {
+                    if view.live.revision != revision {
+                        return;
                     }
-                    Ok(Punch::ChangedElsewhere(attendance)) | Ok(Punch::Disabled(attendance)) => {
-                        let warning = if attendance.display_systray {
-                            "Attendance changed elsewhere. Review the updated status."
-                        } else {
-                            "Odoo has disabled attendance from the web client."
-                        };
-                        if view.live.set_attendance(attendance) {
+                    view.live.recording = false;
+                    match result {
+                        Ok(Punch::Recorded(attendance)) => {
+                            view.live.set_attendance(attendance);
+                            view.display_result =
+                                Some((Feedback::Done(attendance.state), Instant::now()));
+                            view.live.notice = Some(Notice::info(
+                                if attendance.state == AttendanceState::CheckedIn {
+                                    "Check-in recorded in Odoo."
+                                } else {
+                                    "Check-out recorded in Odoo."
+                                },
+                            ));
+                            view.live.last_refresh = Some(Instant::now());
                             view.read_balance(true, cx);
                         }
-                        view.live.notice = Some(Notice::warning(warning));
+                        Ok(Punch::ChangedElsewhere(attendance))
+                        | Ok(Punch::Disabled(attendance)) => {
+                            let warning = if attendance.display_systray {
+                                view.display_result = Some((Feedback::Changed, Instant::now()));
+                                "Attendance changed elsewhere. Review the updated status."
+                            } else {
+                                "Odoo has disabled attendance from the web client."
+                            };
+                            if view.live.set_attendance(attendance) {
+                                view.read_balance(true, cx);
+                            }
+                            view.live.notice = Some(Notice::warning(warning));
+                        }
+                        Ok(Punch::ConfirmWithoutGps(attendance)) => {
+                            view.live.set_attendance(attendance);
+                            if confirmed
+                                .board_session
+                                .is_none_or(|session| view.display.can_confirm(session))
+                            {
+                                view.settings_open = false;
+                                view.confirmation = Some(Confirmation {
+                                    attendance,
+                                    without_gps: true,
+                                    board_session: confirmed.board_session,
+                                });
+                                view.confirm_focus.focus(window, cx);
+                            }
+                        }
+                        Err(error) => {
+                            view.display_result = Some((Feedback::Unverified, Instant::now()));
+                            view.fail_live(error);
+                        }
                     }
-                    Ok(Punch::ConfirmWithoutGps(attendance)) => {
-                        view.live.set_attendance(attendance);
-                        view.confirmation = Some(Confirmation {
-                            attendance,
-                            without_gps: true,
-                        });
-                    }
-                    Err(error) => view.fail_live(error),
-                }
-                cx.notify();
+                    cx.notify();
+                });
             });
         })
         .detach();
@@ -754,6 +906,8 @@ impl Desktop {
     fn command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
         match command {
             Command::Mode(demo) if self.demo_mode != demo && !self.live.recording => {
+                self.display.cancel_prompt();
+                self.display_result = None;
                 self.confirmation = None;
                 self.settings_open = false;
                 self.live.check_in_reminder = false;
@@ -771,6 +925,8 @@ impl Desktop {
             }
             Command::SignIn => self.sign_in(cx),
             Command::Disconnect if !self.live.recording => {
+                self.display.cancel_prompt();
+                self.display_result = None;
                 self.confirmation = None;
                 self.settings_open = false;
                 self.live.reset();
@@ -787,7 +943,7 @@ impl Desktop {
             Command::Refresh => self.refresh(cx),
             Command::RequestPunch => self.request_punch(window, cx),
             Command::Confirm => {
-                self.confirm(cx);
+                self.confirm(window, cx);
                 self.switch_focus.focus(window, cx);
             }
             Command::Cancel => {
@@ -802,20 +958,48 @@ impl Desktop {
             }
             Command::Settings(open) => self.open_settings(open, window, cx),
             Command::TogglePcActivity => self.toggle_pc_activity(),
+            Command::ToggleDisplay => {
+                self.display.toggle(Instant::now());
+                if !self.display.enabled() {
+                    self.clear_board_confirmation(window, cx);
+                }
+            }
+            Command::ConnectDisplay(board) => {
+                self.display.connect(&board);
+                self.clear_board_confirmation(window, cx);
+            }
+            Command::DisconnectDisplay => {
+                self.display.disconnect();
+                self.clear_board_confirmation(window, cx);
+            }
+            Command::ForgetDisplay => {
+                self.display.forget();
+                self.clear_board_confirmation(window, cx);
+            }
             Command::SaveTarget => self.save_target(window, cx),
             _ => {}
         }
         cx.notify();
     }
 
+    fn clear_board_confirmation(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self
+            .confirmation
+            .is_some_and(|confirmation| confirmation.board_session.is_some())
+        {
+            self.confirmation = None;
+            self.switch_focus.focus(window, cx);
+        }
+    }
+
     fn mode(&self, theme: &Theme) -> (&'static str, Tone) {
         if self.demo_mode {
             ("Demo", theme.info)
-        } else if self.live_punches_enabled() {
+        } else if self.staging.is_some() {
             ("Staging", theme.warning)
         } else {
             (
-                "Read-only",
+                "Work",
                 Tone {
                     fg: theme.text_muted,
                     bg: theme.element,
@@ -907,10 +1091,10 @@ impl Desktop {
                 let text = if self.demo_mode {
                     "Demo · fictional data"
                 } else if self.live.session.is_some() {
-                    if self.live_punches_enabled() {
+                    if self.staging.is_some() {
                         "Connected to staging"
                     } else {
-                        "Connected · read-only"
+                        "Connected to work"
                     }
                 } else if self.live.login.is_some() {
                     "Waiting for sign-in in Edge…"
@@ -1076,17 +1260,12 @@ impl Desktop {
                         row.child(div().ml_auto().child(chip("Stale", theme.warning)))
                     })
                     .when(self.show_check_in_reminder(), |row| {
-                        let text = if self.live_punches_enabled() {
-                            "Remember to check in"
-                        } else {
-                            "Check in through Odoo"
-                        };
                         row.child(
                             div()
                                 .id("check-in-reminder")
                                 .role(Role::Status)
                                 .ml_auto()
-                                .child(chip(text, theme.warning)),
+                                .child(chip("Remember to check in", theme.warning)),
                         )
                     }),
             )
@@ -1158,7 +1337,7 @@ impl Desktop {
 
         let refreshing = self.live.reading_attendance && !self.demo_mode;
         let action = reading.map_or("Check in", |reading| reading.state.action_label());
-        let show_punch = self.demo_mode || self.live_punches_enabled();
+        let show_punch = self.demo_mode || self.live.session.is_some();
         let actions = if let Some(confirmation) = self.confirmation {
             self.confirmation_panel(confirmation, theme, cx)
         } else {
@@ -1483,6 +1662,8 @@ impl Desktop {
                         }),
                 ),
             )
+            .child(section_label(theme, "Odoo display"))
+            .child(self.display_panel(theme, cx))
             .child(
                 div()
                     .px_1()
@@ -1491,6 +1672,129 @@ impl Desktop {
                     .child("Colours follow the Windows light or dark app setting."),
             )
     }
+
+    fn display_panel(&self, theme: &Theme, cx: &mut Context<Self>) -> Div {
+        let display = &self.display;
+        let enabled = display.enabled();
+        let saved_present = display.boards().iter().any(|board| display.assigned(board));
+        card(theme)
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .id("display-status")
+                            .role(Role::Status)
+                            .flex_1()
+                            .child(display.status()),
+                    )
+                    .child(
+                        Btn::new(
+                            "display-toggle",
+                            if enabled { "Disconnect" } else { "Connect" },
+                            if enabled {
+                                Command::DisconnectDisplay
+                            } else {
+                                Command::ToggleDisplay
+                            },
+                        )
+                        .hint("Ctrl+D")
+                        .render(theme, cx)
+                        .track_focus(&self.display_focus),
+                    ),
+            )
+            .children(
+                display
+                    .messages()
+                    .map(|message| muted(theme, message).text_color(theme.warning.fg)),
+            )
+            .when(
+                display.boards().is_empty() && !display.remembered(),
+                |card| {
+                    card.child(muted(
+                        theme,
+                        "Plug in the Doodoo display with a USB data cable.",
+                    ))
+                },
+            )
+            .children(display.boards().iter().map(|board| {
+                let assigned = display.assigned(board);
+                let problem = display.board_problem(board);
+                let action = if enabled && !assigned {
+                    "Switch"
+                } else {
+                    "Connect"
+                };
+                let name = board.product.as_deref().unwrap_or("USB serial device");
+                div()
+                    .id(SharedString::from(format!("display-port-{}", board.port)))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .border_t_1()
+                    .border_color(theme.border_variant)
+                    .pt_2()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(div().truncate().child(format!("{} · {name}", board.port)))
+                            .children(problem.map(|message| muted(theme, message)))
+                            .when(assigned && problem.is_none(), |row| {
+                                row.child(muted(theme, "Remembered"))
+                            }),
+                    )
+                    .when(!(assigned && enabled), |row| {
+                        row.child(
+                            Btn::new(
+                                "select-board",
+                                action,
+                                Command::ConnectDisplay(board.clone()),
+                            )
+                            .disabled(problem.is_some())
+                            .render(theme, cx),
+                        )
+                    })
+            }))
+            .when(display.remembered(), |card| {
+                card.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .gap_2()
+                        .border_t_1()
+                        .border_color(theme.border_variant)
+                        .pt_2()
+                        .child(muted(
+                            theme,
+                            if saved_present {
+                                "Saved USB display"
+                            } else {
+                                "Saved board is unplugged"
+                            },
+                        ))
+                        .child(
+                            Btn::new("forget-display", "Forget", Command::ForgetDisplay)
+                                .render(theme, cx),
+                        ),
+                )
+            })
+    }
+}
+
+fn display_status(display: &Display) -> (String, Vec<String>, Vec<Board>) {
+    (
+        display.status(),
+        display.messages().collect(),
+        display.boards().to_vec(),
+    )
 }
 
 impl Render for Desktop {
@@ -1534,6 +1838,9 @@ impl Render for Desktop {
             }))
             .on_action(cx.listener(|view, _: &TogglePcActivity, window, cx| {
                 view.command(Command::TogglePcActivity, window, cx)
+            }))
+            .on_action(cx.listener(|view, _: &ToggleDisplay, window, cx| {
+                view.command(Command::ToggleDisplay, window, cx)
             }))
             .on_action(cx.listener(|view, _: &SaveTarget, window, cx| {
                 view.command(Command::SaveTarget, window, cx)
@@ -1721,9 +2028,9 @@ impl Btn {
                     .cursor_pointer()
                     .hover(move |style| style.bg(hover))
                     .focus_visible(move |style| style.border_color(focus_border))
-                    .on_click(
-                        cx.listener(move |view, _, window, cx| view.command(command, window, cx)),
-                    )
+                    .on_click(cx.listener(move |view, _, window, cx| {
+                        view.command(command.clone(), window, cx)
+                    }))
             })
     }
 }

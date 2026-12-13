@@ -56,6 +56,13 @@ pub(super) struct PcActivity {
 }
 
 impl PcActivity {
+    pub(super) fn input_in_last_second(&self, enabled: bool) -> Option<bool> {
+        enabled
+            .then_some(self.idle)
+            .flatten()
+            .map(|idle| idle < Duration::from_secs(1))
+    }
+
     fn record(&mut self, now: Instant, idle: Option<Duration>) {
         self.idle = idle;
         if idle.is_some() {

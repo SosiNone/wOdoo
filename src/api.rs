@@ -107,7 +107,6 @@ pub struct Session {
     client: Client,
     server: Url,
     context: Value,
-    allow_punches: bool,
     verified_attendance: Arc<Mutex<Option<Attendance>>>,
 }
 
@@ -115,7 +114,6 @@ impl Session {
     pub(crate) fn from_cookies(
         server: Url,
         cookies: Vec<BrowserCookie>,
-        allow_punches: bool,
     ) -> Result<(Self, Identity)> {
         let jar = Arc::new(Jar::default());
         let mut company_id = None;
@@ -164,7 +162,6 @@ impl Session {
             client,
             server,
             context: json!({}),
-            allow_punches,
             verified_attendance: Arc::new(Mutex::new(None)),
         };
         let info = session.rpc("/web/session/get_session_info", json!({}))?;
@@ -245,9 +242,6 @@ impl Session {
     }
 
     pub fn punch(&self, expected: Attendance, allow_without_gps: bool) -> Result<Punch> {
-        if !self.allow_punches {
-            return Err(Failure::new("This connection is read-only."));
-        }
         let mut verified = self
             .verified_attendance
             .try_lock()
