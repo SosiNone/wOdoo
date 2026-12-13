@@ -1,0 +1,50 @@
+# wOdoo
+
+wOdoo is a Windows 11 x64 attendance client for Odoo 19, built in Rust with GPUI. It shows whether you are checked in, your local check-in time, hours worked today, and the remaining extra-hours balance. Attendance controls are available in Demo mode and in explicitly configured staging builds.
+
+## Run locally
+
+Install the Visual Studio C++ build tools and Windows SDK. The pinned Rust toolchain is installed by rustup when needed. Live sign-in requires Microsoft Edge. [GPUI Windows setup](https://gpui.rs/docs/platforms/windows/)
+
+```powershell
+task run
+```
+
+You can also run `cargo run --release --locked` directly with Cargo.
+
+A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, and **Escape** to cancel.
+
+## Read-only work pilot
+
+1. Choose **Connect to work**, enter the root HTTPS URL of your Odoo server, and choose **Sign in with Edge**.
+2. Complete your regular sign-in in the dedicated Edge window. Check the displayed employee and company.
+3. Compare attendance status, worked time, and the extra-hours balance with wterm for the same account. Use **Refresh** to compare readings taken around the same time.
+
+The work connection is read-only. The balance shows signed remaining compensable overtime through yesterday, after Odoo's time-off deductions and reservations, using the employee's Odoo timezone. Some Odoo installations lack the Time Off integration or the required read permissions. In that case, the balance displays **Unavailable** or retains the last reading marked **Stale**.
+
+wOdoo stores the server URL under `%LOCALAPPDATA%\wOdoo` with an `%APPDATA%` fallback. Its dedicated Edge profile stays in that directory and can remember sign-in according to your organization's browser policy. The HTTP client keeps the Odoo session in process memory. **Disconnect** clears the app session.
+
+## Test attendance changes
+
+Use Demo for development, or use an approved Odoo 19 staging database for end-to-end checks with a normal staff account. Staging uses a separate Edge profile. The launch URL is fixed for that run.
+
+```powershell
+cargo run --locked --features staging-punches -- --staging https://staging.example.com
+```
+
+Confirm that each check-in and check-out produces a single intended change in Odoo. A write uses Odoo's toggle endpoint. If Odoo's response is lost, refresh and verify the actual status before taking another action. Keep the pilot read-only until staging validation and rollout approval are complete.
+
+## Verification
+
+```powershell
+cargo fmt --all --check
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked --all-features
+cargo test --locked --lib windows_odoo_browser_handoff_and_remembered_session -- --ignored
+```
+
+Automated tests use fictional records and a local HTTP fixture. The ignored test launches headless Edge with a temporary profile to check session handoff, remembered sign-in, and cleanup on cancellation. The default Windows pilot executable can be built with `cargo build --locked --release`.
+
+## Source provenance
+
+The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The GPUI desktop and pilot controls live in this project. Review the ported code's licensing and choose the project license before public release. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.
