@@ -28,7 +28,9 @@ impl Desktop {
         let (label, dot) = match reading.map(|value| value.state) {
             Some(AttendanceState::CheckedIn) => ("Checked in", theme.success.fg),
             Some(AttendanceState::CheckedOut) => ("Checked out", theme.text_placeholder),
-            None if self.live.reading_attendance => ("Loading attendance…", theme.text_placeholder),
+            None if self.live.reading_attendance && self.live.notice.is_none() => {
+                ("Loading attendance…", theme.text_placeholder)
+            }
             None => ("Attendance unavailable", theme.text_placeholder),
         };
         let since = reading
@@ -55,7 +57,7 @@ impl Desktop {
     fn overtime(&self, theme: &Theme) -> Div {
         let (balance, balance_detail, balance_current) = if self.demo_mode {
             ("+12:30".into(), "Through yesterday", true)
-        } else if let Some(reading) = self.live.balance.as_ref() {
+        } else if let Balance::Known(reading) = &self.live.balance {
             (
                 duration_text(reading.value, true),
                 if reading.fresh() {
@@ -68,7 +70,7 @@ impl Desktop {
         } else {
             (
                 "—".into(),
-                if self.live.reading_balance {
+                if matches!(self.live.balance, Balance::Pending) {
                     "Loading…"
                 } else {
                     "Unavailable"
@@ -157,18 +159,9 @@ impl Desktop {
         let (reading, stale) = self.current_attendance(now);
         let target = f64::from(self.preferences.daily_target_minutes) / 60.;
         let (leave, detail) = leave_at(now, reading.filter(|_| !stale), target);
-        let reminder = if self.show_check_in_reminder() {
-            Some("Your PC is active. Remember to check in.")
-        } else if reading.is_some_and(|a| !a.display_systray) {
-            Some("Odoo has disabled check-in and check-out from the web client.")
-        } else {
-            None
-        };
-        let warning = self.warning().or(reminder);
-        // Let the summary breathe as the window grows. At the minimum height
-        // the action row still fits, even if a long notice needs to wrap.
-        let has_message = warning.is_some() || self.confirmation.is_some_and(|c| c.without_gps);
-        let room = ((height - px(if has_message { 514. } else { 460. })) / px(120.)).clamp(0., 1.);
+        // Only the GPS disclosure needs extra room next to the action it explains.
+        let gps = self.confirmation.is_some_and(|c| c.without_gps);
+        let room = ((height - px(if gps { 514. } else { 460. })) / px(120.)).clamp(0., 1.);
         let gap = px(8. + 8. * room);
         let progress = Progress::new(reading.map(|a| a.hours_today), target, stale);
         let fill = if stale {
@@ -282,9 +275,6 @@ impl Desktop {
                             .child(card(theme).child(summary).child(metrics)),
                     ),
             )
-            .when_some(warning, |panel, text| {
-                panel.child(message(theme.warning, text))
-            })
             .child(self.attendance_controls(reading, theme, cx).flex_none())
     }
 
@@ -297,7 +287,10 @@ impl Desktop {
         if let Some(confirmation) = self.confirmation {
             let gps = confirmation.without_gps;
             let action = confirmation.attendance.state.action_label();
-            let label = if gps {
+            let verifying = !self.demo_mode && self.live.reading_attendance;
+            let label = if verifying {
+                "Verifying…"
+            } else if gps {
                 "Continue without GPS"
             } else {
                 "Confirm"
@@ -329,6 +322,7 @@ impl Desktop {
                         .child(
                             Btn::new("confirm", label, Command::Confirm)
                                 .large()
+                                .disabled(verifying)
                                 .kind(Kind::Primary)
                                 .icon(icon::CHECK)
                                 .render(theme, cx)
@@ -337,7 +331,6 @@ impl Desktop {
                         ),
                 );
         }
-        let refreshing = self.live.reading_attendance && !self.demo_mode;
         let action = if self.live.recording {
             "Recording…"
         } else {
@@ -348,7 +341,7 @@ impl Desktop {
         } else {
             icon::START
         };
-        let disabled = self.punch_candidate().is_none();
+        let disabled = self.punch_preview().is_none();
         row()
             .gap_3()
             .child(
@@ -363,20 +356,12 @@ impl Desktop {
                     .track_focus(&self.punch_focus.clone().tab_stop(!disabled)),
             )
             .child(
-                Btn::new(
-                    "refresh",
-                    if refreshing {
-                        "Refreshing…"
-                    } else {
-                        "Refresh"
-                    },
-                    Command::Refresh,
-                )
-                .icon(icon::REFRESH)
-                .hint("Ctrl+R")
-                .large()
-                .disabled(self.live.recording || refreshing)
-                .render(theme, cx),
+                Btn::new("refresh", "Refresh", Command::Refresh)
+                    .icon(icon::REFRESH)
+                    .hint("Ctrl+R")
+                    .large()
+                    .disabled(self.live.recording)
+                    .render(theme, cx),
             )
     }
 }

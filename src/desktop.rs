@@ -53,6 +53,8 @@ const STALE_AFTER: Duration = Duration::from_secs(65);
 const TITLE_BAR_HEIGHT: f32 = 38.;
 const DISPLAY_BAR_HEIGHT: f32 = 54.;
 const STATUS_BAR_HEIGHT: f32 = 28.;
+const ATTENDANCE_CHANGED: &str = "Attendance changed elsewhere. Review the updated status.";
+const WEB_DISABLED: &str = "Odoo has disabled web attendance.";
 const PC_ACTIVITY_SAVE_FAILED: &str = "Could not save PC activity on this PC.";
 const DISPLAY_POLL_INTERVAL: Duration = Duration::from_millis(50);
 const DISPLAY_RESULT_TIME: Duration = Duration::from_secs(5);
@@ -131,11 +133,28 @@ impl<T> Reading<T> {
 }
 
 #[derive(Default)]
+enum Balance {
+    #[default]
+    Pending,
+    Unavailable,
+    Known(Reading<f64>),
+}
+
+impl Balance {
+    fn mark_failed(&mut self) {
+        match self {
+            Self::Known(reading) => reading.stale = true,
+            _ => *self = Self::Unavailable,
+        }
+    }
+}
+
+#[derive(Default)]
 struct Live {
     session: Option<Session>,
     identity: Option<Identity>,
     attendance: Option<Reading<Attendance>>,
-    balance: Option<Reading<f64>>,
+    balance: Balance,
     login: Option<Arc<AtomicBool>>,
     notice: Option<Notice>,
     revision: u64,
@@ -148,6 +167,29 @@ struct Live {
 }
 
 impl Live {
+    // A fresh reading can still open the confirmation during a poll. Only a
+    // completed poll can authorize the write or offer a punch on the board.
+    fn punch_preview(&self) -> Option<Attendance> {
+        self.attendance
+            .as_ref()
+            .filter(|reading| !self.recording && reading.fresh() && reading.value.display_systray)
+            .map(|reading| reading.value)
+    }
+
+    fn freshness(&self) -> Option<String> {
+        // A fast poll should update the age without flashing a loading label.
+        if self.reading_attendance
+            && self
+                .last_refresh
+                .is_some_and(|at| at.elapsed() >= Duration::from_secs(1))
+        {
+            return Some("Refreshing…".to_owned());
+        }
+        self.attendance
+            .as_ref()
+            .map(|reading| updated_text(reading.as_of.elapsed()))
+    }
+
     fn reset(&mut self) {
         if let Some(cancel) = self.login.take() {
             cancel.store(true, Ordering::Relaxed);
@@ -168,7 +210,7 @@ impl Live {
         let changed_employee = self.employee_id() != Some(attendance.employee_id);
         self.check_in_reminder &= !changed_employee && self.verified_checked_out();
         if changed_employee {
-            self.balance = None;
+            self.balance = Balance::Pending;
         }
         self.attendance = Some(Reading::new(attendance));
         self.check_in_reminder &= self.verified_checked_out();
@@ -190,6 +232,8 @@ impl Live {
         self.check_in_reminder = false;
         if let Some(reading) = self.attendance.as_mut() {
             reading.stale = true;
+        } else {
+            self.balance = Balance::Unavailable;
         }
         self.notice = Some(Notice::warning(error.message));
     }
@@ -256,6 +300,14 @@ struct Confirmation {
     attendance: Attendance,
     without_gps: bool,
     board_session: Option<u64>,
+}
+
+impl Confirmation {
+    fn matches_refresh(self, current: Attendance) -> bool {
+        current.display_systray
+            && current.same_shift(&self.attendance)
+            && current.device_tracking_enabled == self.without_gps
+    }
 }
 
 #[derive(Clone)]
@@ -675,7 +727,7 @@ impl Desktop {
     }
 
     fn fail_live(&mut self, error: Failure) {
-        if error.expired {
+        if !self.demo_mode {
             self.confirmation = None;
         }
         self.live.fail_attendance(error);
@@ -896,6 +948,19 @@ impl Desktop {
                         if view.live.set_attendance(attendance) {
                             view.read_balance(true, cx);
                         }
+                        if !view.demo_mode
+                            && view
+                                .confirmation
+                                .is_some_and(|prompt| !prompt.matches_refresh(attendance))
+                        {
+                            view.confirmation = None;
+                            view.live.notice =
+                                Some(Notice::warning(if attendance.display_systray {
+                                    ATTENDANCE_CHANGED
+                                } else {
+                                    WEB_DISABLED
+                                }));
+                        }
                     }
                     Err(error) => view.fail_live(error),
                 }
@@ -933,16 +998,12 @@ impl Desktop {
                 if view.live.employee_id() == Some(employee_id) {
                     match result {
                         Ok(hours) => {
-                            view.live.balance = Some(Reading::new(hours));
+                            view.live.balance = Balance::Known(Reading::new(hours));
                         }
                         Err(error) if error.expired => {
                             view.fail_live(error);
                         }
-                        Err(_) => {
-                            if let Some(reading) = view.live.balance.as_mut() {
-                                reading.stale = true;
-                            }
-                        }
+                        Err(_) => view.live.balance.mark_failed(),
                     }
                 }
                 if std::mem::take(&mut view.live.balance_again) {
@@ -954,22 +1015,21 @@ impl Desktop {
         .detach();
     }
 
-    fn punch_candidate(&self) -> Option<Attendance> {
+    fn punch_preview(&self) -> Option<Attendance> {
         if self.demo_mode {
             return Some(self.demo.attendance(Utc::now()));
         }
-        if self.live.session.is_none() || self.live.recording || self.live.reading_attendance {
-            return None;
-        }
-        self.live
-            .attendance
-            .as_ref()
-            .filter(|reading| reading.fresh() && reading.value.display_systray)
-            .map(|reading| reading.value)
+        self.live.session.as_ref()?;
+        self.live.punch_preview()
+    }
+
+    fn punch_candidate(&self) -> Option<Attendance> {
+        self.punch_preview()
+            .filter(|_| self.demo_mode || !self.live.reading_attendance)
     }
 
     fn request_punch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(attendance) = self.punch_candidate()
+        if let Some(attendance) = self.punch_preview()
             && self.confirmation.is_none()
             && !self.settings_open
         {
@@ -1059,9 +1119,9 @@ impl Desktop {
                         | Ok(Punch::Disabled(attendance)) => {
                             let warning = if attendance.display_systray {
                                 view.display_result = Some((Feedback::Changed, Instant::now()));
-                                "Attendance changed elsewhere. Review the updated status."
+                                ATTENDANCE_CHANGED
                             } else {
-                                "Odoo has disabled attendance from the web client."
+                                WEB_DISABLED
                             };
                             if view.live.set_attendance(attendance) {
                                 view.read_balance(true, cx);
@@ -1266,12 +1326,13 @@ impl Desktop {
                     .items_center()
                     .gap_1()
                     .px_1()
-                    .child(
-                        Btn::new("mode", self.switch_label(), Command::Mode(!self.demo_mode))
-                            .kind(Kind::Ghost)
-                            .disabled(self.live.recording)
-                            .render(theme, cx),
-                    )
+                    .when(self.demo_mode, |bar| {
+                        bar.child(
+                            Btn::new("mode", self.switch_label(), Command::Mode(false))
+                                .kind(Kind::Ghost)
+                                .render(theme, cx),
+                        )
+                    })
                     .child(
                         Btn::new(
                             "settings",
@@ -1358,15 +1419,27 @@ impl Desktop {
         } else {
             "Signed out"
         };
-        let freshness = if !connected {
+        let warning = if self.settings_open || (!connected && !self.demo_mode) {
             None
-        } else if self.live.reading_attendance {
-            Some("Refreshing…".to_owned())
-        } else {
-            self.live
+        } else if self.notice().is_some() {
+            self.warning()
+        } else if self.show_check_in_reminder() {
+            Some("Remember to check in.")
+        } else if connected
+            && self
+                .live
                 .attendance
                 .as_ref()
-                .map(|reading| updated_text(reading.as_of.elapsed()))
+                .is_some_and(|a| !a.value.display_systray)
+        {
+            Some(WEB_DISABLED)
+        } else {
+            None
+        };
+        let freshness = if connected && warning.is_none() {
+            self.live.freshness()
+        } else {
+            None
         };
         row()
             .flex_none()
@@ -1386,7 +1459,13 @@ impl Desktop {
                     .min_w(px(0.))
                     .gap_2()
                     .map(|row| {
-                        if let Some(notice) = self.notice().filter(|n| !n.warning) {
+                        if let Some(text) = warning {
+                            row.text_color(theme.warning.fg)
+                                .aria_label(text)
+                                .tooltip(move |_, cx| cx.new(|_| Tooltip(text.into())).into())
+                                .child(glyph(icon::WARNING, 12.))
+                                .child(div().min_w(px(0.)).truncate().child(text))
+                        } else if let Some(notice) = self.notice().filter(|n| !n.warning) {
                             row.child(glyph(icon::CHECK, 12.).text_color(theme.success.fg))
                                 .child(div().truncate().child(notice.text))
                         } else {
@@ -1399,14 +1478,19 @@ impl Desktop {
                         }
                     }),
             )
-            .children(self.update_state.ready_version().map(|version| {
-                div()
-                    .id("update-ready")
-                    .role(Role::Status)
-                    .flex_none()
-                    .text_color(theme.info.fg)
-                    .child(format!("Update {version} ready"))
-            }))
+            .children(
+                self.update_state
+                    .ready_version()
+                    .filter(|_| warning.is_none())
+                    .map(|version| {
+                        div()
+                            .id("update-ready")
+                            .role(Role::Status)
+                            .flex_none()
+                            .text_color(theme.info.fg)
+                            .child(format!("Update {version} ready"))
+                    }),
+            )
             .children(freshness.map(|text| div().flex_none().child(text)))
             .child(
                 row()
@@ -1668,27 +1752,50 @@ impl Desktop {
                     ),
             )
             .child(
-                card(theme).px_4().child(
-                    setting(
-                        theme,
-                        icon::CLOUD,
-                        "Odoo server",
-                        server.unwrap_or_else(|| "No server configured".into()),
-                    )
-                    .when(connected, |row| {
-                        row.child(
-                            Btn::new("disconnect", "Disconnect", Command::Disconnect)
-                                .disabled(self.live.recording)
-                                .render(theme, cx),
+                card(theme)
+                    .px_4()
+                    .child(
+                        setting(
+                            theme,
+                            icon::CLOUD,
+                            "Odoo server",
+                            server.unwrap_or_else(|| "No server configured".into()),
                         )
-                    })
-                    .when(self.demo_mode, |row| {
-                        row.child(
-                            Btn::new("work-settings", self.switch_label(), Command::Mode(false))
+                        .when(connected, |row| {
+                            row.child(
+                                Btn::new("disconnect", "Disconnect", Command::Disconnect)
+                                    .disabled(self.live.recording)
+                                    .render(theme, cx),
+                            )
+                        })
+                        .when(self.demo_mode, |row| {
+                            row.child(
+                                Btn::new(
+                                    "work-settings",
+                                    self.switch_label(),
+                                    Command::Mode(false),
+                                )
                                 .render(theme, cx),
+                            )
+                        }),
+                    )
+                    .when(!self.demo_mode, |card| {
+                        card.child(
+                            setting(
+                                theme,
+                                icon::INFO,
+                                "Demo mode",
+                                "Fictional data for development",
+                            )
+                            .border_t_1()
+                            .border_color(theme.border_variant)
+                            .child(
+                                Btn::new("open-demo", self.switch_label(), Command::Mode(true))
+                                    .disabled(self.live.recording)
+                                    .render(theme, cx),
+                            ),
                         )
                     }),
-                ),
             )
             .child(
                 self.display_panel(theme, cx)
@@ -2148,13 +2255,80 @@ mod tests {
         assert_eq!(paused.last_check_in, None);
     }
 
-    #[test]
-    fn reminder_survives_refresh_only_for_the_same_verified_checked_out_employee() {
-        let checked_out = Demo {
+    fn checked_out_attendance() -> Attendance {
+        Demo {
             worked_before_shift: 4.,
             since: None,
         }
-        .attendance(Utc::now());
+        .attendance(Utc::now())
+    }
+
+    #[test]
+    fn quick_polls_keep_the_age_and_action_visible_until_the_reading_fails() {
+        let mut live = Live::default();
+        live.set_attendance(checked_out_attendance());
+        let before = live.freshness();
+        live.last_refresh = Some(Instant::now());
+        live.reading_attendance = true;
+        assert_eq!(live.freshness(), before);
+        assert!(live.punch_preview().is_some());
+
+        live.last_refresh = Some(Instant::now() - Duration::from_secs(2));
+        assert_eq!(live.freshness().as_deref(), Some("Refreshing…"));
+        live.reading_attendance = false;
+        live.fail_attendance(Failure::new("Refresh failed."));
+        assert!(live.punch_preview().is_none());
+    }
+
+    #[test]
+    fn a_prompt_opened_during_refresh_requires_the_same_shift_and_consent() {
+        let attendance = checked_out_attendance();
+        let prompt = Confirmation {
+            attendance,
+            without_gps: false,
+            board_session: None,
+        };
+        assert!(prompt.matches_refresh(attendance));
+        assert!(!prompt.matches_refresh(Attendance {
+            employee_id: 2,
+            ..attendance
+        }));
+        assert!(!prompt.matches_refresh(Attendance {
+            state: AttendanceState::CheckedIn,
+            ..attendance
+        }));
+        assert!(!prompt.matches_refresh(Attendance {
+            display_systray: false,
+            ..attendance
+        }));
+        assert!(!prompt.matches_refresh(Attendance {
+            device_tracking_enabled: true,
+            ..attendance
+        }));
+    }
+
+    #[test]
+    fn balance_retries_preserve_unavailability_or_the_last_known_value() {
+        let attendance = checked_out_attendance();
+        let mut live = Live::default();
+        live.set_attendance(attendance);
+        live.balance.mark_failed();
+        live.set_attendance(attendance);
+        assert!(matches!(live.balance, Balance::Unavailable));
+
+        live.balance = Balance::Known(Reading::new(1.5));
+        live.balance.mark_failed();
+        assert!(matches!(&live.balance, Balance::Known(r) if !r.fresh() && r.value == 1.5));
+        live.set_attendance(Attendance {
+            employee_id: 2,
+            ..attendance
+        });
+        assert!(matches!(live.balance, Balance::Pending));
+    }
+
+    #[test]
+    fn reminder_survives_refresh_only_for_the_same_verified_checked_out_employee() {
+        let checked_out = checked_out_attendance();
         let live_with_reminder = || Live {
             attendance: Some(Reading::new(checked_out)),
             check_in_reminder: true,

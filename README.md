@@ -24,7 +24,9 @@ task run
 
 You can also run `cargo run --release --locked` directly with Cargo.
 
-A fresh install opens in **Demo** with fictional data. Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, **Ctrl+,** to open settings, and **Escape** to cancel or close settings.
+wOdoo opens **Work** when you have a saved Odoo server. A fresh install opens **Demo** with fictional data. Choose **Connect to work** to set up your server. To try Demo again, choose **Settings → Demo mode → Open demo**. This keeps your saved server and lets you return to Work at any time.
+
+Use **Tab** and **Shift+Tab** to move between controls, **Enter** or **Space** to activate a focused button, **Ctrl+R** to refresh, **Ctrl+B** to ask to check in or out where enabled, **Ctrl+,** to open settings, and **Escape** to cancel or close settings.
 
 The dashboard shows completed hours and minutes alongside your daily target, 8:30 by default. Each mark on the dial represents one percentage point. Once you reach the target, the dial stays full and the percentage and extra time keep counting. Select the pencil beside the target to edit it, or open **Settings** with the gear in the title bar.
 
@@ -34,7 +36,7 @@ The dashboard shows completed hours and minutes alongside your daily target, 8:3
 
 The status bar shows PC activity in every mode, including while signed out. wOdoo checks the current Windows session once a second while the window is visible or the display is enabled. It shows **PC idle** after 10 seconds without input. A long read or call can show as idle. Activity readings stay in memory on this PC. Detection is on by default. Toggle it in **Settings** or press **Alt+A**. The preference is saved on this PC.
 
-If Odoo allows web attendance and confirms you are checked out, recent PC input shows a check-in reminder. The reminder clears after 30 idle seconds or 30 seconds without a valid reading. Use **Check in** when you are ready to start.
+If Odoo allows web attendance and confirms you are checked out, recent PC input shows a check-in reminder in the status bar. The reminder clears after 30 idle seconds or 30 seconds without a valid reading. Use **Check in** when you are ready to start. Hover over a long status bar warning to read it in full.
 
 ## Connect to Work
 

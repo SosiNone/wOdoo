@@ -9,12 +9,13 @@ use gpui::{
 };
 use std::sync::Arc;
 
-struct Tooltip(SharedString);
+pub(super) struct Tooltip(pub(super) SharedString);
 
 impl Render for Tooltip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.global::<Theme>();
         card(theme)
+            .max_w(px(340.))
             .px_2()
             .py_1()
             .shadow_md()
