@@ -21,7 +21,11 @@ $ErrorActionPreference = 'Stop'
 $PackId = 'wOdooApp'
 $ReleaseFooter = @'
 ---
-**Install:** download **wOdoo-Setup.exe** below and run it. If Windows SmartScreen warns about an unknown publisher, choose **More info**, then **Run anyway**. Installed copies update themselves.
+**Install:** download **wOdoo-Setup.exe** below and run it. Installed copies update themselves.
+
+**Without installing:** download **wOdoo-Portable.exe** and start it. It is the whole app in one file, but it doesn't update itself.
+
+If Windows SmartScreen warns about an unknown publisher, choose **More info**, then **Run anyway**. You don't need the other files: they are for automatic updates.
 
 wOdoo is an independent project, not affiliated with or endorsed by Odoo S.A. Odoo is a trademark of Odoo S.A.
 '@
@@ -85,22 +89,25 @@ function Get-ReleaseInfo {
     }
 }
 
-# Setup and portable ZIP get stable names, so the README can link
-# releases/latest/download/wOdoo-Setup.exe. The updater needs the package and
-# feed under the names vpk gives them.
+# The Velopack outputs that ship. Setup gets a stable name, so the README can
+# link releases/latest/download/wOdoo-Setup.exe. The updater needs the package
+# and feed under the names vpk gives them.
 function Get-AssetMap {
     param([string]$Version)
     return [ordered]@{
         'wOdoo-Setup.exe' = "$PackId-win-Setup.exe"
-        'wOdoo-Portable.zip' = "$PackId-win-Portable.zip"
         "$PackId-$Version-full.nupkg" = "$PackId-$Version-full.nupkg"
         'releases.win.json' = 'releases.win.json'
     }
 }
 
+# The portable download is the packaged wodoo.exe itself, which needs no other
+# files. Velopack's portable ZIP is not built.
+$PortableAsset = 'wOdoo-Portable.exe'
+
 function Get-ExpectedAssets {
     param([string]$Version)
-    return @(@((Get-AssetMap $Version).Keys) + 'SHA256SUMS.txt' | Sort-Object)
+    return @(@((Get-AssetMap $Version).Keys) + $PortableAsset + 'SHA256SUMS.txt' | Sort-Object)
 }
 
 function Get-FileSha256 {
@@ -120,8 +127,10 @@ function Invoke-VelopackPack {
         if (Test-Path -LiteralPath $path) { Remove-Item -Recurse -Force -LiteralPath $path }
         $null = New-Item -ItemType Directory -Force -Path $path
     }
-    # Installed next to wodoo.exe, where Settings → About opens them.
-    Copy-Item -LiteralPath $binary -Destination (Join-Path $stage 'wodoo.exe')
+    # wodoo.exe has the license texts built in for Settings → About. The
+    # install folder gets copies too, for anyone who looks there.
+    $executable = Join-Path $stage 'wodoo.exe'
+    Copy-Item -LiteralPath $binary -Destination $executable
     Copy-Item -LiteralPath 'LICENSE' -Destination (Join-Path $stage 'LICENSE.txt')
     Copy-Item -LiteralPath $notices -Destination (Join-Path $stage 'THIRD-PARTY-NOTICES.html')
     $notes = Join-Path $work 'release-notes.md'
@@ -139,19 +148,27 @@ function Invoke-VelopackPack {
         '--runtime', 'win-x64',
         '--shortcuts', 'Desktop,StartMenuRoot',
         '--delta', 'None',
+        '--noPortable',
         '--outputDir', $PackOutput
     )
+    return $executable
 }
 
 function Copy-ReleaseAssets {
-    param($Info, [string]$PackOutput, [string]$OutputDirectory)
+    param($Info, [string]$PackOutput, [string]$Executable, [string]$OutputDirectory)
     if (Test-Path -LiteralPath $OutputDirectory) { Remove-Item -Recurse -Force -LiteralPath $OutputDirectory }
     $null = New-Item -ItemType Directory -Force -Path $OutputDirectory
-    $sums = foreach ($entry in (Get-AssetMap $Info.Version).GetEnumerator()) {
+    $sources = [ordered]@{}
+    foreach ($entry in (Get-AssetMap $Info.Version).GetEnumerator()) {
         $source = Join-Path $PackOutput $entry.Value
         if (!(Test-Path -LiteralPath $source -PathType Leaf)) { throw "Velopack did not produce $($entry.Value)" }
+        $sources[$entry.Key] = $source
+    }
+    if (!(Test-Path -LiteralPath $Executable -PathType Leaf)) { throw "Missing packed executable $Executable" }
+    $sources[$PortableAsset] = $Executable
+    $sums = foreach ($entry in $sources.GetEnumerator()) {
         $target = Join-Path $OutputDirectory $entry.Key
-        Copy-Item -LiteralPath $source -Destination $target
+        Copy-Item -LiteralPath $entry.Value -Destination $target
         "$(Get-FileSha256 $target)  $($entry.Key)"
     }
     [IO.File]::WriteAllText((Join-Path $OutputDirectory 'SHA256SUMS.txt'), (($sums | Sort-Object { $_.Substring(66) }) -join "`n") + "`n")
@@ -160,8 +177,15 @@ function Copy-ReleaseAssets {
 function New-ReleasePackage {
     param($Info, [string]$OutputDirectory)
     $packOutput = Join-Path $Info.TargetDirectory 'velopack/out'
-    Invoke-VelopackPack $Info $packOutput
-    Copy-ReleaseAssets $Info $packOutput $OutputDirectory
+    $executable = Invoke-VelopackPack $Info $packOutput
+    Copy-ReleaseAssets $Info $packOutput $executable $OutputDirectory
+}
+
+# True when $Data contains $Part byte for byte.
+function Test-ContainsBytes {
+    param([byte[]]$Data, [byte[]]$Part)
+    $latin1 = [Text.Encoding]::Latin1
+    return $latin1.GetString($Data).IndexOf($latin1.GetString($Part), [StringComparison]::Ordinal) -ge 0
 }
 
 function Test-WindowsX64Executable {
@@ -232,6 +256,18 @@ function Test-ReleasePackage {
         [IO.Compression.ZipFileExtensions]::ExtractToFile($zip.GetEntry('lib/app/wodoo.exe'), $extracted)
         $version = Get-ExecutableVersion $extracted
         if ($version -cne $Info.Version) { throw "Packaged wodoo.exe reports version $version, not $($Info.Version)" }
+        if ((Get-FileSha256 $extracted) -cne (Get-FileSha256 (Join-Path $OutputDirectory $PortableAsset))) {
+            throw "$PortableAsset must be the packaged wodoo.exe"
+        }
+        # Settings → About opens the copies built into the exe, so they must be
+        # the ones the package ships.
+        $binary = [IO.File]::ReadAllBytes($extracted)
+        foreach ($name in 'LICENSE.txt', 'THIRD-PARTY-NOTICES.html') {
+            $stream = $zip.GetEntry("lib/app/$name").Open()
+            $buffer = [IO.MemoryStream]::new()
+            try { $stream.CopyTo($buffer) } finally { $stream.Dispose() }
+            if (!(Test-ContainsBytes $binary $buffer.ToArray())) { throw "wodoo.exe must have the packaged $name built in" }
+        }
     } finally {
         $zip.Dispose()
         Remove-Item -LiteralPath $extracted -ErrorAction SilentlyContinue

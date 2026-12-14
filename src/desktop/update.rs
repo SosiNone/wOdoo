@@ -23,6 +23,8 @@ use velopack::{
 /// GitHub redirects these URLs to the newest published release, so drafts and
 /// prereleases never reach users.
 const LATEST_RELEASE: &str = "https://github.com/SosiNone/wOdoo/releases/latest/download";
+/// Where a copy that isn't installed finds new versions.
+pub const LATEST_RELEASE_PAGE: &str = "https://github.com/SosiNone/wOdoo/releases/latest";
 /// Points updates at a local `vpk pack` output folder, for testing an update
 /// before it is published.
 const FEED_OVERRIDE: &str = "WODOO_UPDATE_FEED";
@@ -30,8 +32,9 @@ pub const CHECK_INTERVAL: Duration = Duration::from_secs(6 * 60 * 60);
 
 #[derive(Clone)]
 pub enum UpdateState {
-    /// Started from a build rather than the installer: nothing to update.
-    Development,
+    /// The portable exe or a build from source: not installed, so it does not
+    /// update itself.
+    NotInstalled,
     Idle,
     Checking,
     UpToDate,
@@ -44,7 +47,7 @@ pub enum UpdateState {
 impl UpdateState {
     pub fn text(&self) -> String {
         match self {
-            Self::Development => "Development build. Updates come with the installed app.".into(),
+            Self::NotInstalled => "This copy isn't installed, so it doesn't update itself.".into(),
             Self::Idle => "Updates are checked automatically.".into(),
             Self::Checking => "Checking for updates…".into(),
             Self::UpToDate => "Up to date.".into(),
@@ -77,7 +80,7 @@ pub fn manager() -> Result<UpdateManager, UpdateState> {
         _ => Box::new(ReleaseFeed::new()),
     };
     UpdateManager::new_boxed(source, None, None).map_err(|error| match error {
-        Error::NotInstalled(_) => UpdateState::Development,
+        Error::NotInstalled(_) => UpdateState::NotInstalled,
         _ => UpdateState::Failed("The installation could not be read. Reinstall wOdoo."),
     })
 }
@@ -118,20 +121,36 @@ pub fn restart(manager: &UpdateManager, update: &VelopackAsset) -> Result<(), &'
         .map_err(|_| "Could not start the update. It installs the next time wOdoo starts.")
 }
 
-/// Files the installer places next to wodoo.exe. A build from the repository
-/// finds them in the checkout instead.
-pub fn bundled_file(name: &str) -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    let mut candidates = vec![dir.join(name)];
-    // target/<profile>/wodoo.exe in a checkout.
-    if let Some(target) = dir.parent() {
-        candidates.push(target.join("licenses").join(name));
-        if let Some(root) = target.parent() {
-            candidates.push(root.join(name.trim_end_matches(".txt")));
+/// License texts built into the executable, so the portable exe carries them
+/// too. Release builds embed the notices that `task licenses` writes; see
+/// build.rs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Bundled {
+    License,
+    Notices,
+}
+
+impl Bundled {
+    fn file(self) -> (&'static str, &'static str) {
+        match self {
+            Self::License => ("LICENSE.txt", include_str!("../../LICENSE")),
+            Self::Notices => (
+                "THIRD-PARTY-NOTICES.html",
+                include_str!(concat!(env!("OUT_DIR"), "/THIRD-PARTY-NOTICES.html")),
+            ),
         }
     }
-    candidates.into_iter().find(|path| path.is_file())
+}
+
+/// Writes an embedded file to the temp folder, where its default app can
+/// open it.
+pub fn bundled_file(file: Bundled) -> std::io::Result<PathBuf> {
+    let (name, contents) = file.file();
+    let folder = std::env::temp_dir().join("wOdoo");
+    std::fs::create_dir_all(&folder)?;
+    let path = folder.join(name);
+    std::fs::write(&path, contents)?;
+    Ok(path)
 }
 
 struct ReleaseFeed {
@@ -227,6 +246,17 @@ mod tests {
     }
 
     #[test]
+    fn the_license_texts_open_from_the_exe() {
+        let license = bundled_file(Bundled::License).expect("writes the license");
+        assert!(
+            std::fs::read_to_string(&license)
+                .expect("reads it back")
+                .contains("MIT License")
+        );
+        assert!(Bundled::Notices.file().1.contains("Third-party notices"));
+    }
+
+    #[test]
     fn states_describe_what_the_user_can_expect() {
         assert_eq!(
             UpdateState::Ready(asset("0.7.0")).text(),
@@ -237,9 +267,9 @@ mod tests {
             "Downloading 0.7.0…"
         );
         assert!(
-            UpdateState::Development
+            UpdateState::NotInstalled
                 .text()
-                .starts_with("Development build")
+                .contains("doesn't update itself")
         );
     }
 
@@ -261,7 +291,7 @@ mod tests {
         assert!(UpdateState::Idle.can_check());
         assert!(UpdateState::UpToDate.can_check());
         assert!(UpdateState::Failed("offline").can_check());
-        assert!(!UpdateState::Development.can_check());
+        assert!(!UpdateState::NotInstalled.can_check());
         assert!(!UpdateState::Checking.can_check());
         assert!(!UpdateState::Downloading("0.7.0".into()).can_check());
         assert!(!UpdateState::Ready(asset("0.7.0")).can_check());

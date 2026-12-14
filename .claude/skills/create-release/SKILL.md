@@ -118,7 +118,7 @@ Require all of these:
 
 - It is a draft, and `targetCommitish` is the full release commit.
 - The body is the CHANGELOG section followed by the install footer and the disclaimer.
-- The assets are exactly `wOdoo-Setup.exe`, `wOdoo-Portable.zip`,
+- The assets are exactly `wOdoo-Setup.exe`, `wOdoo-Portable.exe`,
   `wOdooApp-X.Y.Z-full.nupkg`, `releases.win.json` and `SHA256SUMS.txt`.
 
 Download them into a fresh folder and verify them from a checkout at the tagged commit:
@@ -149,6 +149,7 @@ Re-read the release to confirm it is published. Then confirm that
 
 - the release URL and version;
 - the install link `https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe`;
+- the portable link `https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Portable.exe`, which doesn't update itself;
 - that installed copies download the update within 6 hours or at their next start, and install it
   when wOdoo restarts or the user chooses **Restart to update** in Settings → About.
 

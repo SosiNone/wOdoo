@@ -10,7 +10,7 @@ use self::{
     controls::*,
     text_field::{FieldSpec, TextField},
     theme::{MONO_FONT, Theme, Tone, UI_FONT, icon},
-    update::UpdateState,
+    update::{Bundled, UpdateState},
 };
 use chrono::{DateTime, Local, TimeDelta, TimeZone, Utc};
 use gpui::{
@@ -278,7 +278,8 @@ enum Command {
     About(bool),
     CheckForUpdates,
     RestartToUpdate,
-    OpenBundled(&'static str),
+    OpenBundled(Bundled),
+    OpenLatestRelease,
 }
 
 struct Desktop {
@@ -637,11 +638,11 @@ impl Desktop {
         }
     }
 
-    fn open_bundled(&mut self, name: &'static str, cx: &mut Context<Self>) {
-        match update::bundled_file(name) {
-            Some(path) => cx.open_with_system(&path),
-            None => self.set_notice(Some(Notice::warning(
-                "That file is missing. Reinstall wOdoo to restore it.",
+    fn open_bundled(&mut self, file: Bundled, cx: &mut Context<Self>) {
+        match update::bundled_file(file) {
+            Ok(path) => cx.open_with_system(&path),
+            Err(_) => self.set_notice(Some(Notice::warning(
+                "wOdoo could not save that file to your temp folder to open it.",
             ))),
         }
     }
@@ -1180,7 +1181,8 @@ impl Desktop {
             Command::About(open) => self.show_about(open, window, cx),
             Command::CheckForUpdates => self.check_for_updates(cx),
             Command::RestartToUpdate => self.restart_to_update(),
-            Command::OpenBundled(name) => self.open_bundled(name, cx),
+            Command::OpenBundled(file) => self.open_bundled(file, cx),
+            Command::OpenLatestRelease => cx.open_url(update::LATEST_RELEASE_PAGE),
             _ => {}
         }
         cx.notify();
@@ -1729,7 +1731,22 @@ impl Desktop {
                         .disabled(!self.update_state.can_check())
                         .render(theme, cx),
                 )
-            });
+            })
+            .when(
+                matches!(self.update_state, UpdateState::NotInstalled),
+                |row| {
+                    row.child(
+                        Btn::new(
+                            "latest-release",
+                            "Latest version",
+                            Command::OpenLatestRelease,
+                        )
+                        .kind(Kind::Ghost)
+                        .icon(icon::OPEN)
+                        .render(theme, cx),
+                    )
+                },
+            );
         column()
             .gap_4()
             .child(
@@ -1780,7 +1797,7 @@ impl Desktop {
                                 Btn::new(
                                     "open-license",
                                     "License",
-                                    Command::OpenBundled("LICENSE.txt"),
+                                    Command::OpenBundled(Bundled::License),
                                 )
                                 .kind(Kind::Ghost)
                                 .icon(icon::OPEN)
@@ -1790,7 +1807,7 @@ impl Desktop {
                                 Btn::new(
                                     "open-notices",
                                     "Third-party notices",
-                                    Command::OpenBundled("THIRD-PARTY-NOTICES.html"),
+                                    Command::OpenBundled(Bundled::Notices),
                                 )
                                 .kind(Kind::Ghost)
                                 .icon(icon::OPEN)

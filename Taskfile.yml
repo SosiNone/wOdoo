@@ -8,8 +8,12 @@ tasks:
       - cargo run --release --locked
 
   build-release:
-    desc: Build the optimized executable
+    desc: Build the optimized executable with the third-party notices built in
+    env:
+      # build.rs embeds this file, so Settings → About can open it from the exe.
+      WODOO_NOTICES: '{{.ROOT_DIR}}/target/licenses/THIRD-PARTY-NOTICES.html'
     cmds:
+      - task: licenses
       - cargo build --release --locked
 
   fmt-check:
@@ -46,11 +50,10 @@ tasks:
       - pwsh -NoProfile -File scripts/release.ps1 -Action Validate {{.CLI_ARGS}}
 
   release-package:
-    desc: Build wOdoo and pack the installer, portable ZIP and update feed into target/release-assets
+    desc: Build wOdoo and pack the installer, portable exe and update feed into target/release-assets
     platforms: [windows]
     cmds:
       - task: build-release
-      - task: licenses
       - dotnet tool restore
       - pwsh -NoProfile -File scripts/release.ps1 -Action Package {{.CLI_ARGS}}
 

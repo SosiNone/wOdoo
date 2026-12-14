@@ -12,7 +12,7 @@ Installed copies update themselves. wOdoo checks GitHub Releases when it starts 
 
 To uninstall, use Windows **Settings → Apps → Installed apps**. Your settings and the Edge sign-in profile in `%LOCALAPPDATA%\wOdoo` are kept for a reinstall. Delete that folder to remove them too.
 
-To use wOdoo without installing it, download `wOdoo-Portable.zip` from the [latest release](https://github.com/SosiNone/wOdoo/releases/latest), extract it, and run `wOdoo.exe`.
+To use wOdoo without installing it, download [wOdoo-Portable.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Portable.exe) and run it from any folder. It is the whole app in one file and keeps its settings in `%LOCALAPPDATA%\wOdoo`, like the installed app. It doesn't update itself: **Settings → About → Latest version** opens the download page. SmartScreen may warn again for each new download.
 
 ## Run locally
 
@@ -88,7 +88,7 @@ The release tasks need the .NET 10 SDK for Velopack's `vpk`, which `dotnet-tools
 cargo install cargo-about --locked --version 0.9.3 --features cli
 ```
 
-- `task release-package` builds wOdoo and writes `wOdoo-Setup.exe`, `wOdoo-Portable.zip`, the update package and feed, and `SHA256SUMS.txt` to `target/release-assets`. It needs a dated `CHANGELOG.md` section for the version. Add `-- -Preview` to package without one.
+- `task release-package` builds wOdoo and writes `wOdoo-Setup.exe`, `wOdoo-Portable.exe` (the packaged `wodoo.exe` itself), the update package and feed, and `SHA256SUMS.txt` to `target/release-assets`. It needs a dated `CHANGELOG.md` section for the version. Add `-- -Preview` to package without one.
 - `task release-verify` checks those files, and `task release-tools-check` tests the release script offline.
 
 To try an update locally, install one version with its `wOdoo-Setup.exe`, then package a higher version into another folder with `task release-package -- -Preview -Directory target/release-next`. Start the installed `wodoo.exe` with the `WODOO_UPDATE_FEED` environment variable set to that folder. Development builds never check for updates.
@@ -111,6 +111,6 @@ The ported wterm code is the author's own work and is licensed with the rest of 
 
 ## License
 
-wOdoo is released under the [MIT License](LICENSE). Its dependencies keep their own licenses. All are permissive except `serialport`, which is under MPL-2.0, and none is GPL or LGPL. The installer ships `LICENSE.txt` and `THIRD-PARTY-NOTICES.html` beside `wodoo.exe`, and **Settings → About** opens both. The notices list every Rust crate in the build with its license text and source link, plus the Rust standard library, Velopack and the fonts.
+wOdoo is released under the [MIT License](LICENSE). Its dependencies keep their own licenses. All are permissive except `serialport`, which is under MPL-2.0, and none is GPL or LGPL. The license and `THIRD-PARTY-NOTICES.html` are built into `wodoo.exe`, so the portable exe carries them, and **Settings → About** opens both. The installer also puts copies beside `wodoo.exe`. The notices list every Rust crate in the build with its license text and source link, plus the Rust standard library, Velopack and the fonts.
 
-`task licenses` rebuilds the notices into `target/licenses` with cargo-about. It fails when a dependency uses a license that `about.toml` does not accept, so a new license is reviewed before it ships.
+`task licenses` rebuilds the notices into `target/licenses` with cargo-about. It fails when a dependency uses a license that `about.toml` does not accept, so a new license is reviewed before it ships. `task build-release` runs it and embeds the result through the `WODOO_NOTICES` variable; other builds embed a short placeholder, and the release check rejects a package without the real notices.

@@ -30,14 +30,20 @@ function New-Zip([string]$Path, [hashtable]$Entries) {
     } finally { $zip.Dispose() }
 }
 
-# Writes what `vpk pack` would produce for $Version, with a fake exe inside.
-function New-FakePackOutput([string]$Directory, [string]$Version, [hashtable]$AppFiles) {
-    $null = New-Item -ItemType Directory -Force -Path $Directory
+# A fake wodoo.exe with the license texts built in, as release builds have them.
+function New-FakeApp([byte[]]$License, [byte[]]$Notices, [uint16]$Machine = 0x8664) {
+    return , [byte[]]((New-FakeExecutable $Machine) + $License + $Notices)
+}
+
+# Writes what `vpk pack` would produce for $Version, with a fake exe inside,
+# and the staged exe that becomes the portable download.
+function New-FakePackOutput([string]$Directory, [string]$Executable, [string]$Version, [hashtable]$AppFiles) {
+    $null = New-Item -ItemType Directory -Force -Path $Directory, (Split-Path -Parent $Executable)
     $package = Join-Path $Directory "wOdooApp-$Version-full.nupkg"
     $entries = @{}
     foreach ($name in $AppFiles.Keys) { $entries["lib/app/$name"] = $AppFiles[$name] }
     New-Zip $package $entries
-    New-Zip (Join-Path $Directory 'wOdooApp-win-Portable.zip') @{ 'current/wodoo.exe' = (New-FakeExecutable) }
+    if ($AppFiles.ContainsKey('wodoo.exe')) { [IO.File]::WriteAllBytes($Executable, $AppFiles['wodoo.exe']) }
     [IO.File]::WriteAllBytes((Join-Path $Directory 'wOdooApp-win-Setup.exe'), (New-FakeExecutable))
     $feed = @{ Assets = @(@{
         PackageId = 'wOdooApp'; Version = $Version; Type = 'Full'; FileName = "wOdooApp-$Version-full.nupkg"
@@ -101,18 +107,22 @@ try {
     $null = Invoke-Checked git @('update-ref', 'refs/remotes/origin/main', 'HEAD')
 
     # Asset naming, checksums and package checks, with Velopack's output faked.
-    Assert ((Get-ExpectedAssets '1.2.3') -join '|' -ceq 'releases.win.json|SHA256SUMS.txt|wOdoo-Portable.zip|wOdoo-Setup.exe|wOdooApp-1.2.3-full.nupkg') 'Unexpected asset names'
+    Assert ((Get-ExpectedAssets '1.2.3') -join '|' -ceq 'releases.win.json|SHA256SUMS.txt|wOdoo-Portable.exe|wOdoo-Setup.exe|wOdooApp-1.2.3-full.nupkg') 'Unexpected asset names'
     function Get-ExecutableVersion { param([string]$Path) '1.2.3' }
+    $license = [Text.Encoding]::UTF8.GetBytes('MIT fixture')
+    $notices = [Text.Encoding]::UTF8.GetBytes('<p>notices</p>')
     $appFiles = @{
-        'wodoo.exe' = (New-FakeExecutable)
-        'LICENSE.txt' = [Text.Encoding]::UTF8.GetBytes('MIT fixture')
-        'THIRD-PARTY-NOTICES.html' = [Text.Encoding]::UTF8.GetBytes('<p>notices</p>')
+        'wodoo.exe' = (New-FakeApp $license $notices)
+        'LICENSE.txt' = $license
+        'THIRD-PARTY-NOTICES.html' = $notices
     }
     $packOutput = Join-Path $fixture 'target/velopack/out'
+    $executable = Join-Path $fixture 'target/velopack/pack/wodoo.exe'
     $assets = Join-Path $fixture 'target/release-assets'
-    New-FakePackOutput $packOutput '1.2.3' $appFiles
-    Copy-ReleaseAssets $info $packOutput $assets
+    New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
+    Copy-ReleaseAssets $info $packOutput $executable $assets
     Test-ReleasePackage $info $assets
+    Assert ((Get-FileSha256 (Join-Path $assets 'wOdoo-Portable.exe')) -ceq (Get-FileSha256 $executable)) 'The portable download is the packed exe'
     Assert (!(Test-Path (Join-Path $assets 'RELEASES'))) 'Only the expected vpk outputs are released'
 
     function Get-ExecutableVersion { param([string]$Path) '1.2.2' }
@@ -135,25 +145,41 @@ try {
     $feed = $feedText | ConvertFrom-Json
     $feed.Assets[0].Size = 1
     [IO.File]::WriteAllText($feedPath, ($feed | ConvertTo-Json -Depth 4))
-    Copy-ReleaseAssets $info $packOutput $assets
+    Copy-ReleaseAssets $info $packOutput $executable $assets
     [IO.File]::WriteAllText($feedPath, ($feed | ConvertTo-Json -Depth 4))
     $sums = (Get-Content -Raw -LiteralPath (Join-Path $assets 'SHA256SUMS.txt')) -replace '[0-9a-f]{64}(?=  releases\.win\.json)', (Get-FileSha256 $feedPath)
     [IO.File]::WriteAllText((Join-Path $assets 'SHA256SUMS.txt'), $sums)
     Expect-Failure { Test-ReleasePackage $info $assets } '*releases.win.json does not match*'
 
+    # The portable download must be the exe inside the update package.
+    New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
+    [IO.File]::WriteAllBytes($executable, (New-FakeApp $license ([Text.Encoding]::UTF8.GetBytes('<p>other</p>'))))
+    Copy-ReleaseAssets $info $packOutput $executable $assets
+    Expect-Failure { Test-ReleasePackage $info $assets } '*wOdoo-Portable.exe must be the packaged wodoo.exe*'
+
+    # Settings → About opens the texts built into the exe: they must match the shipped files.
+    $appFiles['wodoo.exe'] = (New-FakeApp $license ([Text.Encoding]::UTF8.GetBytes('<p>stub</p>')))
+    New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
+    Copy-ReleaseAssets $info $packOutput $executable $assets
+    Expect-Failure { Test-ReleasePackage $info $assets } '*packaged THIRD-PARTY-NOTICES.html built in*'
+    $appFiles['wodoo.exe'] = (New-FakeApp $license $notices)
+
     $appFiles.Remove('THIRD-PARTY-NOTICES.html')
-    New-FakePackOutput $packOutput '1.2.3' $appFiles
-    Copy-ReleaseAssets $info $packOutput $assets
+    New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
+    Copy-ReleaseAssets $info $packOutput $executable $assets
     Expect-Failure { Test-ReleasePackage $info $assets } '*nonempty THIRD-PARTY-NOTICES.html*'
 
-    $appFiles['THIRD-PARTY-NOTICES.html'] = [Text.Encoding]::UTF8.GetBytes('<p>notices</p>')
-    $appFiles['wodoo.exe'] = (New-FakeExecutable 0x014c)
-    New-FakePackOutput $packOutput '1.2.3' $appFiles
-    Copy-ReleaseAssets $info $packOutput $assets
+    $appFiles['THIRD-PARTY-NOTICES.html'] = $notices
+    $appFiles['wodoo.exe'] = (New-FakeApp $license $notices 0x014c)
+    New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
+    Copy-ReleaseAssets $info $packOutput $executable $assets
     Expect-Failure { Test-ReleasePackage $info $assets } '*Windows x64*'
 
-    Remove-Item -LiteralPath (Join-Path $packOutput 'wOdooApp-win-Portable.zip')
-    Expect-Failure { Copy-ReleaseAssets $info $packOutput $assets } '*did not produce wOdooApp-win-Portable.zip*'
+    Remove-Item -LiteralPath (Join-Path $packOutput 'wOdooApp-win-Setup.exe')
+    Expect-Failure { Copy-ReleaseAssets $info $packOutput $executable $assets } '*did not produce wOdooApp-win-Setup.exe*'
+    New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
+    Remove-Item -LiteralPath $executable
+    Expect-Failure { Copy-ReleaseAssets $info $packOutput $executable $assets } '*Missing packed executable*'
 
     Write-Host 'Release tooling checks passed.'
 } finally {
