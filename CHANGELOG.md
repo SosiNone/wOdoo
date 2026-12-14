@@ -2,6 +2,13 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). Each release lists the user-facing changes since the previous release. The create-release skill writes a dated `## X.Y.Z - YYYY-MM-DD` section for every release, and the release notes on GitHub come from it.
 
+## 0.7.3 - 2026-12-14
+
+- The dashboard stays in place while attendance refreshes, so you can keep using it without interruption.
+- Connection and refresh warnings appear in the status bar.
+- Demo mode is now available from Settings.
+- The portable download is a single executable you can run without installing wOdoo.
+
 ## 0.7.1 - 2026-12-13
 
 The first release of wOdoo, a Windows app for your Odoo 19 attendance.
