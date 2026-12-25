@@ -1,0 +1,6 @@
+(fp_lib_table
+	(version 7)
+	(lib (name "XIAO ESP32") (type "KiCad") (uri "${KIPRJMOD}/libs/New_XIAO_Series_Footprints.pretty") (options "") (descr ""))
+	(lib (name "Key Switches") (type "KiCad") (uri "${KIPRJMOD}/libs/key-switches.pretty") (options "") (descr ""))
+	(lib (name "My_Parts") (type "KiCad") (uri "${KIPRJMOD}/libs/My_Parts/My_Parts.pretty") (options "") (descr ""))
+)

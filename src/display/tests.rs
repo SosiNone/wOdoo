@@ -100,6 +100,14 @@ fn parser_bounds_button_frames_and_checks_the_session() {
 }
 
 #[test]
+fn firmware_version_is_read_from_the_sketch_header() {
+    assert_eq!(
+        firmware_version("// FIRMWARE_VERSION\nstatic constexpr uint32_t FIRMWARE_VERSION = 42;\n"),
+        42
+    );
+}
+
+#[test]
 fn firmware_reports_use_the_current_session_and_a_plain_version() {
     let mut input = ButtonInput::default();
     let first = b"WTERM_FW\t3\t0123456789abcdef\t";
@@ -148,11 +156,8 @@ fn firmware_warning_uses_the_first_sent_frame_and_accepts_later_reports() {
         .unwrap()
         .poll_presses(session, sent_at + FIRMWARE_WAIT, || true);
     assert_eq!(display.status(), "Connected · COM4 · old firmware");
-    assert!(
-        display
-            .messages()
-            .any(|message| message.contains("odoo-display-flash PORT=COM4"))
-    );
+    assert!(display.messages().any(|message| message
+        == "Disconnect, then run task odoo-display-flash PORT=COM4 from your wOdoo checkout."));
     for (version, outdated) in [
         (0, true),
         (FIRMWARE_VERSION, false),

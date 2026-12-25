@@ -1,4 +1,4 @@
-//! Host side of wterm's Doodoo USB display protocol v3.
+//! Host side of the Doodoo USB display protocol v3.
 mod protocol;
 mod serial;
 
@@ -30,12 +30,38 @@ const ESPRESSIF: u16 = 0x303a;
 const SCAN_INTERVAL: Duration = Duration::from_secs(1);
 const RETRY_INTERVAL: Duration = Duration::from_secs(2);
 const HEARTBEAT: Duration = Duration::from_secs(5);
-// Matches firmware/odoo_display/version.h in wterm at 823498d35e72.
-const FIRMWARE_VERSION: u32 = 1;
+const FIRMWARE_VERSION: u32 = firmware_version(include_str!("../firmware/odoo_display/version.h"));
 const FIRMWARE_WAIT: Duration = Duration::from_secs(12);
 const ALARM_AFTER: Duration = Duration::from_secs(5);
 const PROMPT_TIMEOUT: Duration = Duration::from_secs(10);
 const LOCK_CHECK_INTERVAL: Duration = Duration::from_millis(250);
+
+const fn firmware_version(header: &str) -> u32 {
+    let header = header.as_bytes();
+    let key = b"FIRMWARE_VERSION = ";
+    let mut start = 0;
+    while start + key.len() <= header.len() {
+        let mut matched = 0;
+        while matched < key.len() && header[start + matched] == key[matched] {
+            matched += 1;
+        }
+        if matched == key.len() {
+            let mut at = start + matched;
+            let mut version = 0u32;
+            while at < header.len() && header[at].is_ascii_digit() {
+                version = version * 10 + (header[at] - b'0') as u32;
+                at += 1;
+            }
+            assert!(
+                at > start + matched && at < header.len() && header[at] == b';',
+                "FIRMWARE_VERSION in version.h is not a plain number"
+            );
+            return version;
+        }
+        start += 1;
+    }
+    panic!("version.h does not define FIRMWARE_VERSION")
+}
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct UsbId(u16, u16, String, Option<u8>);
@@ -400,7 +426,7 @@ impl Display {
         .chain(self.link.as_ref().filter(|link| {
             !link.closing && link.firmware.outdated()
         }).map(|link| format!(
-            "Disconnect, then run task odoo-display-flash PORT={} from your wterm checkout.",
+            "Disconnect, then run task odoo-display-flash PORT={} from your wOdoo checkout.",
             link.port
         )))
     }

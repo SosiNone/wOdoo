@@ -44,6 +44,45 @@ tasks:
       - task: test
       - task: licenses
 
+  odoo-display-build:
+    desc: Compile the Doodoo XIAO ESP32-C6 firmware with Arduino CLI
+    cmds:
+      - pwsh -NoProfile -File scripts/odoo-display.ps1 -Action Build
+
+  odoo-display-flash:
+    desc: Compile and upload the Doodoo firmware (PORT=COMx)
+    requires:
+      vars: [PORT]
+    env:
+      WODOO_DISPLAY_PORT: '{{.PORT}}'
+    cmds:
+      - pwsh -NoProfile -File scripts/odoo-display.ps1 -Action Flash
+
+  odoo-display-check:
+    desc: Check the Doodoo firmware and wOdoo USB client
+    cmds:
+      - pwsh -NoProfile -File scripts/odoo-display.ps1 -Action ProtocolCheck
+      - 'cargo test --locked --all-features --lib display::'
+
+  odoo-display-assets:
+    desc: Compile cat bitmap frames and tap reactions, and render OLED previews
+    cmds:
+      - node scripts/odoo-cat-assets.mjs --write
+
+  odoo-display-previews:
+    desc: Verify cat bitmap frames and tap reactions, and render OLED previews
+    cmds:
+      - node scripts/odoo-cat-assets.mjs
+
+  odoo-display-smoke:
+    desc: Send fictional readings and check the board's offline timeout (PORT=COMx)
+    requires:
+      vars: [PORT]
+    env:
+      WODOO_DISPLAY_PORT: '{{.PORT}}'
+    cmds:
+      - pwsh -NoProfile -File scripts/odoo-display.ps1 -Action Smoke
+
   release-validate:
     desc: Validate the release version and dated changelog (optional -- -Tag vX.Y.Z -RequireMain)
     cmds:

@@ -50,14 +50,14 @@ wOdoo stores the server URL and its settings (`preferences.json`) under `%LOCALA
 
 ## Doodoo USB display
 
-1. Plug in the Doodoo rev 1.0.0 board with a USB data cable. The board uses the same v3 firmware as wterm. Use the [wterm board and firmware guide](https://github.com/SosiNone/wterm/blob/823498d35e72/docs/odoo-display.md) for setup and flashing.
+1. Plug in the Doodoo rev 1.0.0 board with a USB data cable. See the [board and firmware guide](docs/odoo-display.md) for setup and flashing. The same board also works with wterm.
 2. Use **Connect** in the main screen's **Odoo display** row or press **Ctrl+D**. wOdoo connects to the remembered board or the only eligible Espressif device and shows its status in the row. When a choice is needed, wOdoo opens **Settings → Odoo display**. Use that section to switch boards, see connection errors, or forget a board. wOdoo reconnects to the enabled board across restarts and COM port changes.
 3. In Demo, Work, or Staging, hold the board's button for about 800 ms to ask to check in or out. Release it, then press again within two seconds to confirm. A short tap outside a prompt makes the cat react. Demo uses fictional attendance.
-4. If the board asks for GPS consent, open wOdoo and choose **Continue without GPS** or **Cancel**. The current firmware's OLED may say **Open Odoo in wterm**. Use the app connected to the board.
+4. If the board asks for GPS consent, open wOdoo and choose **Continue without GPS** or **Cancel**. On older builds of the firmware, the OLED may say **Open Odoo in wterm**. Use the app connected to the board.
 
 The cat follows one-second PC activity samples, even when wOdoo is minimized or signed out. If activity detection is off, the cat follows attendance status. The optional beacon turns on after five seconds of continuous PC use while checked out and clears at the first quiet sample. The onboard LED shows attendance and connection status. Locking Windows cancels the board prompt, clears the beacon, and turns the LED teal.
 
-The board reports its firmware version over USB. **Settings → Odoo display** shows **old firmware** if the board reports a version below 1 or stays silent for 12 seconds after the first frame. Follow the flash command shown there to update the board from your wterm checkout.
+The board reports its firmware version over USB. **Settings → Odoo display** shows **old firmware** if the reported version is below the version this wOdoo build expects, or if the board stays silent for 12 seconds after the first frame. Run the flash command shown there from your wOdoo checkout.
 
 One app can use the COM port at a time. Choose **Disconnect** in the display row or press **Ctrl+D**, then wait for the port to be released before using wterm, a serial monitor, or the flasher. wOdoo stores the display's enabled state and USB identity in `odoo-display.json` beside its app preferences.
 
@@ -107,7 +107,7 @@ powershell -File assets/icon/render.ps1
 
 ## Source provenance
 
-The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The Doodoo USB protocol and host behavior come from wterm commit `823498d35e72`.
+The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The Doodoo USB protocol and host behavior come from wterm commit `823498d35e72`. The board project, firmware, and tools moved from wterm at commit `f98af154d3e5`. KiCad asset notices are in the [board project](hardware/odoo_display_rev_1.0.0/NOTICE.md).
 
 The ported wterm code is the author's own work and is licensed with the rest of wOdoo. No Odoo source code is copied: wOdoo only calls Odoo's web endpoints. The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are unmodified and under the SIL Open Font License, with license texts beside them. Keep work URLs, real attendance records, browser profiles, and authentication material out of the repository.
 
