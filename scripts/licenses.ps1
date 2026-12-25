@@ -16,7 +16,7 @@ if ($directory) { $null = New-Item -ItemType Directory -Force -Path $directory }
 $raw = "$Output.crates"
 # --fail stops on a crate whose license is unknown or not accepted in about.toml.
 & cargo about generate --locked --fail --output-file $raw about.hbs
-if ($LASTEXITCODE -ne 0) { throw "cargo about failed (exit $LASTEXITCODE). Is cargo-about installed? See README." }
+if ($LASTEXITCODE -ne 0) { throw "cargo about failed (exit $LASTEXITCODE). Is cargo-about installed? See docs/development.md." }
 
 $sections = foreach ($font in $fonts) {
     $text = [Net.WebUtility]::HtmlEncode((Get-Content -Raw -LiteralPath $font.License).Trim())
