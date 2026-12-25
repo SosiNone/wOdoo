@@ -76,16 +76,16 @@ If Odoo allows web attendance and confirms you are checked out, recent PC input 
 
 ## Doodoo USB display
 
-1. Plug in the Doodoo rev 1.0.0 board with a USB data cable. See the [board and firmware guide](odoo-display.md) for setup and flashing. The same board also works with wterm.
+1. Plug in the Doodoo rev 1.0.0 board with a USB data cable. See the [board and firmware guide](odoo-display.md) for setup and flashing.
 2. Use **Connect** in the main screen's **Odoo display** row or press **Ctrl+D**. wOdoo connects to the remembered board or the only eligible Espressif device and shows its status in the row. When a choice is needed, wOdoo opens **Settings → Odoo display**. Use that section to switch boards, see connection errors, or forget a board. wOdoo reconnects to the enabled board across restarts and COM port changes.
 3. In Demo, Work, or Staging, hold the board's button for about 800 ms to ask to check in or out. Release it, then press again within two seconds to confirm. A short tap outside a prompt makes the cat react. Demo uses fictional attendance.
-4. If the board asks for GPS consent, open wOdoo and choose **Continue without GPS** or **Cancel**. On older builds of the firmware, the OLED may say **Open Odoo in wterm**. Use the app connected to the board.
+4. If the board asks for GPS consent, open wOdoo and choose **Continue without GPS** or **Cancel**. On older builds of the firmware, the OLED may name another app. Respond in wOdoo all the same.
 
 The cat follows one-second PC activity samples, even when wOdoo is minimized or signed out. If activity detection is off, the cat follows attendance status. The optional beacon turns on after five seconds of continuous PC use while checked out and clears at the first quiet sample. The onboard LED shows attendance and connection status. Locking Windows cancels the board prompt, clears the beacon, and turns the LED teal.
 
 The board reports its firmware version over USB. **Settings → Odoo display** shows **old firmware** if the reported version is below the version this wOdoo build expects, or if the board stays silent for 12 seconds after the first frame. Run the flash command shown there from your wOdoo checkout.
 
-One app can use the COM port at a time. Choose **Disconnect** in the display row or press **Ctrl+D**, then wait for the port to be released before using wterm, a serial monitor, or the flasher.
+One app can use the COM port at a time. Choose **Disconnect** in the display row or press **Ctrl+D**, then wait for the port to be released before using a serial monitor or the flasher.
 
 ## What wOdoo stores
 

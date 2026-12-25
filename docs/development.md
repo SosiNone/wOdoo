@@ -91,6 +91,6 @@ The license and `THIRD-PARTY-NOTICES.html` are built into `wodoo.exe`, so the po
 
 ## Source provenance
 
-The Odoo transport, balance calculation, and dedicated Edge sign-in were ported from the attendance integration in wterm at commit `21ea38a7369e`. The Windows PC activity sampler and reminder behavior come from wterm commit `68e78ebd4067`. The Doodoo USB protocol and host behavior come from wterm commit `823498d35e72`. The board project, firmware, and tools moved from wterm at commit `f98af154d3e5`. KiCad asset notices are in the [board project](../hardware/odoo_display_rev_1.0.0/NOTICE.md).
+The Odoo transport, balance calculation, dedicated Edge sign-in, PC activity sampler, check-in reminder, and Doodoo USB protocol were ported from an earlier private project by the same author. The board project, firmware, and tools moved from there too. KiCad asset notices are in the [board project](../hardware/odoo_display_rev_1.0.0/NOTICE.md).
 
-The ported wterm code is the author's own work and is licensed with the rest of wOdoo. No Odoo source code is copied: wOdoo only calls Odoo's web endpoints. The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are unmodified and under the SIL Open Font License, with license texts beside them.
+The ported code is the author's own work and is licensed with the rest of wOdoo. No Odoo source code is copied: wOdoo only calls Odoo's web endpoints. The visual style takes loose cues from Zed. The bundled IBM Plex Sans and Lilex fonts in `assets/fonts` are unmodified and under the SIL Open Font License, with license texts beside them.

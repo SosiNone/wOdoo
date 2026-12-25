@@ -1,9 +1,9 @@
 # Doodoo Odoo display
 
 The Doodoo rev 1.0.0 PCB uses a XIAO ESP32-C6 and a 128×64 SSD1306 OLED.
-One USB-C data cable powers the board and connects it to wOdoo or wterm.
+One USB-C data cable powers the board and connects it to wOdoo.
 
-The cat follows the connected app's PC activity samples. It types when the
+The cat follows wOdoo's PC activity samples. It types when the
 latest sample shows input in the past second and shows a thought bubble on the
 first quiet sample. It sleeps when the board is offline. PC activity works
 before Odoo is set up, too. With PC activity off, the cat types while checked
@@ -11,22 +11,21 @@ in and sleeps while checked out. Worked time appears in the app.
 
 ## Connect and use
 
-1. Plug in the board and connect it in [wOdoo](guide.md#doodoo-usb-display)
-   or wterm.
+1. Plug in the board and connect it in [wOdoo](guide.md#doodoo-usb-display).
 2. Hold the board's button. A bar fills along the top edge of the OLED, and
    after **800 ms** it asks **Check in?** or **Check out?**. Release it.
 3. Press the button again to confirm. The top bar drains over **2 seconds**,
    and the prompt cancels when it runs out. Either way the cat returns, and
    the LED turns green or amber once Odoo records the change.
-4. If the OLED asks for GPS consent, respond in the app connected to the board.
-   The OLED shows the result when Odoo responds.
+4. If the OLED asks for GPS consent, respond in wOdoo. The OLED
+   shows the result when Odoo responds.
 
 A prompt confirms as soon as the press lands, however long you hold it.
 Without a prompt, letting go before the bar fills is a tap: it never checks you
 in or out, and the cat reacts instead (see [Tap the cat](#tap-the-cat)).
 Disconnecting, expiry, or an attendance or account change cancels an
-unconfirmed board prompt. Use wOdoo **Demo** or wterm **Mock** to try both
-actions with sample data.
+unconfirmed board prompt. Use wOdoo **Demo** to try both actions
+with sample data.
 
 The warning light turns on once you have used the PC for 5 seconds without a
 break while checked out. The host checks for input once a second, and the light
@@ -91,15 +90,13 @@ task odoo-display-flash PORT=COM4
 ```
 
 Run these commands from the wOdoo checkout. Replace `COM4` with the connected
-C6 port. Disconnect the display in wOdoo or wterm and close Serial Monitor
-before flashing. If USB recovery is needed, hold BOOT, tap RESET, and release
-BOOT, then upload using the bootloader's port.
+C6 port. Disconnect the display in wOdoo and close Serial Monitor before
+flashing. If USB recovery is needed, hold BOOT, tap RESET, and release BOOT, then upload using the bootloader's port.
 
 wOdoo reads `FIRMWARE_VERSION` from [`version.h`](../firmware/odoo_display/version.h)
 when it is built. Raise that number for firmware changes that require a reflash.
-wterm supports v3 firmware version 1 or later. Either app shows **old firmware**
-and the flash command when a board reports a version below the app's threshold
-or does not report its version.
+wOdoo shows **old firmware** and the flash command when a board reports a lower
+version or does not report its version.
 
 The alarm is the AX510 beacon on J2; the onboard RGB LED shows status. After
 flashing, unplug and reconnect USB once to start the board and light together.
@@ -123,10 +120,9 @@ It prints the firmware version the board reports, and logs button replies if
 you use the switch during the samples. Tap the
 button while the typing, thinking, and sleeping cats show to see each pose's
 reactions. Taps send no replies. To exercise the full button flow, connect
-in wOdoo **Demo** or wterm **Mock**, let one prompt run out, and use a hold
-and tap in both directions. Disconnect and repeat in the other app. Open a
-prompt, press **Win+L**, and try the board button while locked. The prompt
-should clear, the LED should stay solid teal, and attendance should stay the
+in wOdoo **Demo**, let one prompt run out, and use a hold and tap in both
+directions. Open a prompt, press **Win+L**, and try the board button while
+locked. The prompt should clear, the LED should stay solid teal, and attendance should stay the
 same until you unlock Windows and complete a fresh hold and tap.
 
 The sender and native firmware checks cover the serial parser, button
