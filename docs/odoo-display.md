@@ -12,7 +12,7 @@ in and sleeps while checked out. Worked time appears in the app.
 ## Connect and use
 
 1. Plug in the board and connect it in [wOdoo](guide.md#doodoo-usb-display)
-   or [wterm](https://github.com/SosiNone/wterm/blob/main/docs/odoo-display.md).
+   or wterm.
 2. Hold the board's button. A bar fills along the top edge of the OLED, and
    after **800 ms** it asks **Check in?** or **Check out?**. Release it.
 3. Press the button again to confirm. The top bar drains over **2 seconds**,
