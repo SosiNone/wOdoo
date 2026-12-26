@@ -4,6 +4,7 @@ mod dashboard;
 mod text_field;
 mod theme;
 mod update;
+mod window_restore;
 
 use self::{
     activity::{PcActivity, Status},
@@ -85,7 +86,10 @@ pub fn run() {
                     }),
                     ..Default::default()
                 },
-                move |window, cx| cx.new(|cx| Desktop::new(staging, window, cx)),
+                move |window, cx| {
+                    window_restore::install(window);
+                    cx.new(|cx| Desktop::new(staging, window, cx))
+                },
             )
             .detach_and_log_err(cx);
             cx.activate(true);

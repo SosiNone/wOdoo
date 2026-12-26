@@ -10,7 +10,7 @@ publish = false
 
 [features]
 default = ["desktop"]
-desktop = ["dep:gpui", "dep:gpui_platform", "dep:serialport", "dep:velopack"]
+desktop = ["dep:gpui", "dep:gpui_platform", "dep:raw-window-handle", "dep:serialport", "dep:velopack"]
 staging-punches = []
 
 [[bin]]
@@ -32,9 +32,20 @@ tempfile = "3"
 embed-resource = "3"
 
 [target.'cfg(windows)'.dependencies]
+raw-window-handle = { version = "0.6", optional = true }
 serialport = { version = "4.10.1", default-features = false, features = ["usbportinfo-interface"], optional = true }
 # Installs, updates and uninstalls the app. Keep in step with vpk in dotnet-tools.json.
 velopack = { version = "=1.2.161", features = ["public-utils"], optional = true }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_RemoteDesktop", "Win32_System_SystemInformation", "Win32_System_Threading", "Win32_UI_Input_KeyboardAndMouse"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_System_JobObjects",
+    "Win32_System_RemoteDesktop",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 

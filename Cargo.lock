@@ -6379,6 +6379,7 @@ dependencies = [
  "embed-resource",
  "gpui",
  "gpui_platform",
+ "raw-window-handle",
  "reqwest",
  "serde",
  "serde_json",
