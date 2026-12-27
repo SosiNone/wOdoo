@@ -12,7 +12,7 @@ A release is what colleagues install and what every installed copy updates to:
    Velopack package on `windows-latest` and creates a **draft** release. It never publishes.
 3. You download and verify the draft, then publish it.
 
-Publishing makes it the latest release. The README's `releases/latest/download/wOdoo-Setup.exe`
+Publishing makes it the latest release. The README's `releases/latest/download/wOdoo.exe`
 link then serves it, and installed copies download it within 6 hours (or at their next start) and
 install it when wOdoo restarts. Drafts and prereleases never reach installed copies.
 
@@ -118,7 +118,7 @@ Require all of these:
 
 - It is a draft, and `targetCommitish` is the full release commit.
 - The body is the CHANGELOG section followed by the install footer and the disclaimer.
-- The assets are exactly `wOdoo-Setup.exe`, `wOdoo-Portable.exe`,
+- The assets are exactly `wOdoo-Setup.exe`, `wOdoo.exe`,
   `wOdooApp-X.Y.Z-full.nupkg`, `releases.win.json` and `SHA256SUMS.txt`.
 
 Download them into a fresh folder and verify them from a checkout at the tagged commit:
@@ -148,8 +148,8 @@ Re-read the release to confirm it is published. Then confirm that
 (skip this for a prerelease). Report:
 
 - the release URL and version;
-- the install link `https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe`;
-- the portable link `https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Portable.exe`, which doesn't update itself;
+- the installer link `https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe`;
+- the standard download `https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo.exe`, which doesn't update itself;
 - that installed copies download the update within 6 hours or at their next start, and install it
   when wOdoo restarts or the user chooses **Restart to update** in Settings → About.
 

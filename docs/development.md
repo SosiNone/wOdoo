@@ -58,7 +58,7 @@ The release tasks need the .NET 10 SDK for Velopack's `vpk`, which `dotnet-tools
 cargo install cargo-about --locked --version 0.9.3 --features cli
 ```
 
-- `task release-package` builds wOdoo and writes `wOdoo-Setup.exe`, `wOdoo-Portable.exe` (the packaged `wodoo.exe` itself), the update package and feed, and `SHA256SUMS.txt` to `target/release-assets`. It needs a dated `CHANGELOG.md` section for the version. Add `-- -Preview` to package without one.
+- `task release-package` builds wOdoo and writes `wOdoo-Setup.exe`, `wOdoo.exe` (the packaged `wodoo.exe` itself), the update package and feed, and `SHA256SUMS.txt` to `target/release-assets`. It needs a dated `CHANGELOG.md` section for the version. Add `-- -Preview` to package without one.
 - `task release-verify` checks those files, and `task release-tools-check` tests the release script offline.
 
 To try an update locally, install one version with its `wOdoo-Setup.exe`, then package a higher version into another folder with `task release-package -- -Preview -Directory target/release-next`. Start the installed `wodoo.exe` with the `WODOO_UPDATE_FEED` environment variable set to that folder.

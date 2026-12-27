@@ -21,9 +21,9 @@ $ErrorActionPreference = 'Stop'
 $PackId = 'wOdooApp'
 $ReleaseFooter = @'
 ---
-**Install:** download **wOdoo-Setup.exe** below and run it. Installed copies update themselves.
+**Get wOdoo:** download **wOdoo.exe** below and run it. It is the whole app in one file, but it doesn't update itself.
 
-**Without installing:** download **wOdoo-Portable.exe** and start it. It is the whole app in one file, but it doesn't update itself.
+**With automatic updates:** download **wOdoo-Setup.exe** and run it instead. Installed copies update themselves.
 
 If Windows SmartScreen warns about an unknown publisher, choose **More info**, then **Run anyway**. You don't need the other files: they are for automatic updates.
 
@@ -103,7 +103,7 @@ function Get-AssetMap {
 
 # The portable download is the packaged wodoo.exe itself, which needs no other
 # files. Velopack's portable ZIP is not built.
-$PortableAsset = 'wOdoo-Portable.exe'
+$PortableAsset = 'wOdoo.exe'
 
 function Get-ExpectedAssets {
     param([string]$Version)

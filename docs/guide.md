@@ -15,19 +15,23 @@ The [README](../README.md) covers installing and connecting. This guide has the 
 
 ## Install, update and uninstall
 
-[wOdoo-Setup.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe) installs wOdoo for your Windows account in `%LOCALAPPDATA%\wOdooApp`, without administrator rights. It adds Start menu and desktop shortcuts and starts the app.
+Download [wOdoo.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo.exe) and run it from any folder. It is the whole app in one file, needs no administrator rights and keeps its settings in `%LOCALAPPDATA%\wOdoo`.
 
-The installer is not code-signed yet, so Windows SmartScreen may say **Windows protected your PC**. Choose **More info**, then **Run anyway**. You see this only for the first download.
+It doesn't update itself: **Settings → About → Latest version** opens the download page. To remove it, delete the file.
+
+wOdoo is not code-signed yet, so Windows SmartScreen may say **Windows protected your PC**. Choose **More info**, then **Run anyway**. SmartScreen may warn again for each new download.
+
+### Installer with automatic updates
+
+[wOdoo-Setup.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe) installs wOdoo for your Windows account in `%LOCALAPPDATA%\wOdooApp`, without administrator rights. It adds Start menu and desktop shortcuts and starts the app. It uses the same settings as `wOdoo.exe`.
 
 Installed copies update themselves. wOdoo checks GitHub Releases when it starts and every 6 hours, and downloads a new version in the background. The status bar then shows **Update X ready**, and the update installs the next time wOdoo starts. **Settings → About** shows the version and the update status, with **Check now** and **Restart to update**.
 
-To uninstall, use Windows **Settings → Apps → Installed apps**. Your settings and the Edge sign-in profile in `%LOCALAPPDATA%\wOdoo` are kept for a reinstall. Delete that folder to remove them too.
+To uninstall, use Windows **Settings → Apps → Installed apps**.
 
-### Portable version
+### Your settings
 
-To use wOdoo without installing it, download [wOdoo-Portable.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Portable.exe) and run it from any folder. It is the whole app in one file and keeps its settings in `%LOCALAPPDATA%\wOdoo`, like the installed app.
-
-It doesn't update itself: **Settings → About → Latest version** opens the download page. SmartScreen may warn again for each new download.
+Your settings and the Edge sign-in profile in `%LOCALAPPDATA%\wOdoo` are kept when you remove wOdoo. Delete that folder to remove them too.
 
 ## Demo and Work
 

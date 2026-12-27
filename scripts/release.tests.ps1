@@ -80,7 +80,7 @@ try {
     Assert ($info.Section -eq '- A fixture release.') 'Notes must exclude adjacent sections'
     Assert ($info.Notes.StartsWith("- A fixture release.`n`n---`n")) 'Release notes must start with the changelog section'
     Assert ($info.Notes.Contains('not affiliated with or endorsed by Odoo S.A.')) 'Release notes must carry the disclaimer'
-    Assert ($info.Notes.Contains('wOdoo-Setup.exe')) 'Release notes must say which file to download'
+    Assert ($info.Notes.Contains('**wOdoo.exe**') -and $info.Notes.Contains('**wOdoo-Setup.exe**')) 'Release notes must say which file to download'
     Assert (!$info.Prerelease) 'Stable version classified as prerelease'
     Expect-Failure { Get-ReleaseInfo 'v9.0.0' } '*must match package version*'
     Assert ((Get-ReleaseInfo -AllowPreview).Section -eq '- A fixture release.') 'A preview must use an existing changelog section'
@@ -107,7 +107,7 @@ try {
     $null = Invoke-Checked git @('update-ref', 'refs/remotes/origin/main', 'HEAD')
 
     # Asset naming, checksums and package checks, with Velopack's output faked.
-    Assert ((Get-ExpectedAssets '1.2.3') -join '|' -ceq 'releases.win.json|SHA256SUMS.txt|wOdoo-Portable.exe|wOdoo-Setup.exe|wOdooApp-1.2.3-full.nupkg') 'Unexpected asset names'
+    Assert ((Get-ExpectedAssets '1.2.3') -join '|' -ceq 'releases.win.json|SHA256SUMS.txt|wOdoo-Setup.exe|wOdoo.exe|wOdooApp-1.2.3-full.nupkg') 'Unexpected asset names'
     function Get-ExecutableVersion { param([string]$Path) '1.2.3' }
     $license = [Text.Encoding]::UTF8.GetBytes('MIT fixture')
     $notices = [Text.Encoding]::UTF8.GetBytes('<p>notices</p>')
@@ -122,7 +122,7 @@ try {
     New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
     Copy-ReleaseAssets $info $packOutput $executable $assets
     Test-ReleasePackage $info $assets
-    Assert ((Get-FileSha256 (Join-Path $assets 'wOdoo-Portable.exe')) -ceq (Get-FileSha256 $executable)) 'The portable download is the packed exe'
+    Assert ((Get-FileSha256 (Join-Path $assets 'wOdoo.exe')) -ceq (Get-FileSha256 $executable)) 'The portable download is the packed exe'
     Assert (!(Test-Path (Join-Path $assets 'RELEASES'))) 'Only the expected vpk outputs are released'
 
     function Get-ExecutableVersion { param([string]$Path) '1.2.2' }
@@ -155,7 +155,7 @@ try {
     New-FakePackOutput $packOutput $executable '1.2.3' $appFiles
     [IO.File]::WriteAllBytes($executable, (New-FakeApp $license ([Text.Encoding]::UTF8.GetBytes('<p>other</p>'))))
     Copy-ReleaseAssets $info $packOutput $executable $assets
-    Expect-Failure { Test-ReleasePackage $info $assets } '*wOdoo-Portable.exe must be the packaged wodoo.exe*'
+    Expect-Failure { Test-ReleasePackage $info $assets } '*wOdoo.exe must be the packaged wodoo.exe*'
 
     # Settings → About opens the texts built into the exe: they must match the shipped files.
     $appFiles['wodoo.exe'] = (New-FakeApp $license ([Text.Encoding]::UTF8.GetBytes('<p>stub</p>')))

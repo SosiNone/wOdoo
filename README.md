@@ -7,7 +7,7 @@
 **Your Odoo workday at a glance.**<br>
 See your hours, know when you can leave, and check in or out from your Windows desktop.
 
-<a href="https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe"><img src="docs/images/download.svg" height="52" alt="Download for Windows"></a>
+<a href="https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo.exe"><img src="docs/images/download.svg" height="52" alt="Download for Windows"></a>
 
 Free and open source · Windows 11 (x64) · Odoo 19
 
@@ -33,13 +33,12 @@ You can look around first: until you connect, wOdoo runs a demo with made-up dat
 
 ## Install
 
-1. Download **[wOdoo-Setup.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe)** and run it. You don't need administrator rights.
-2. wOdoo starts by itself and adds Start menu and desktop shortcuts. From then on it keeps itself up to date.
+Download **[wOdoo.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo.exe)** and run it from any folder. It's the whole app in one file, and you don't need administrator rights. It doesn't update itself, so download it again when you want a newer version.
 
 > [!NOTE]
-> Windows may say **Windows protected your PC**, because the installer isn't code-signed yet. Choose **More info**, then **Run anyway**.
+> Windows may say **Windows protected your PC**, because wOdoo isn't code-signed yet. Choose **More info**, then **Run anyway**.
 
-**Don't want to install anything?** Download **[wOdoo-Portable.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Portable.exe)** and run it from any folder. It's the whole app in one file, but it doesn't update itself.
+**Want automatic updates?** Download **[wOdoo-Setup.exe](https://github.com/SosiNone/wOdoo/releases/latest/download/wOdoo-Setup.exe)** and run it instead. It adds Start menu and desktop shortcuts, starts wOdoo and keeps it up to date.
 
 ## Connect to your Odoo
 
@@ -100,7 +99,9 @@ Your company's Odoo may lack the Time Off integration, or your account may not b
 <summary><b>How do updates work?</b></summary>
 <br>
 
-wOdoo downloads new versions in the background and installs them the next time it starts. **Settings → About** shows your version and can install a waiting update right away. The portable version doesn't update itself, so download it again when you want a newer one.
+`wOdoo.exe` doesn't update itself, so download it again when you want a newer version. **Settings → About** shows the version you have.
+
+If you used `wOdoo-Setup.exe`, wOdoo downloads new versions in the background and installs them the next time it starts. **Settings → About** can install a waiting update right away.
 
 </details>
 
@@ -108,7 +109,7 @@ wOdoo downloads new versions in the background and installs them the next time i
 <summary><b>How do I uninstall it?</b></summary>
 <br>
 
-Use Windows **Settings → Apps → Installed apps**. Your settings stay in `%LOCALAPPDATA%\wOdoo` in case you reinstall. Delete that folder to remove them too.
+Delete `wOdoo.exe`. If you used `wOdoo-Setup.exe`, uninstall wOdoo in Windows **Settings → Apps → Installed apps** instead. Your settings stay in `%LOCALAPPDATA%\wOdoo` in case you reinstall. Delete that folder to remove them too.
 
 </details>
 
