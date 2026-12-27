@@ -2,6 +2,11 @@
 
 Versions follow [Semantic Versioning](https://semver.org/). Each release lists the user-facing changes since the previous release. The create-release skill writes a dated `## X.Y.Z - YYYY-MM-DD` section for every release, and the release notes on GitHub come from it.
 
+## 0.7.4 - 2026-12-27
+
+- The window no longer looks cut off when you restore wOdoo after minimizing it.
+- The single-file download is now called `wOdoo.exe` instead of `wOdoo-Portable.exe`, and it is the standard way to get wOdoo. `wOdoo-Setup.exe` is still there if you want automatic updates.
+
 ## 0.7.3 - 2026-12-14
 
 - The dashboard stays in place while attendance refreshes, so you can keep using it without interruption.
