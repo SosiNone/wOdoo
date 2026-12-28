@@ -70,6 +70,7 @@ See the [Seeed XIAO ESP32-C6 pinout](https://wiki.seeedstudio.com/xiao_esp32c6_g
 for the module's pin assignments.
 The connectors and switch are through-hole parts fitted separately from
 PCB assembly. Check the module labels before attaching them.
+A [3D-printable case](../hardware/odoo_display_case/README.md) is available but not yet test-printed.
 
 | Part | PCB connection |
 | --- | --- |
